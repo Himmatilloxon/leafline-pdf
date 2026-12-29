@@ -14,7 +14,7 @@ namespace Leafline.Core
     /// A document is the original bytes plus an append-only edit log (ByteStore). CosDocument reads and edits objects; PDFium
     /// renders the same bytes and is reopened lazily after an edit. Lock order: _sync, then the engine lock.
     /// </summary>
-    internal sealed partial class PdfDocument : IPdfDocument
+    internal sealed partial class PdfDocument : IPdfDocument, IPdfAnnotations, IPdfForms, IPdfPages, IPdfContent, IPdfAttachments
     {
         private readonly object _sync = new object();
         internal ByteStore Store; internal CosDocument Cos;

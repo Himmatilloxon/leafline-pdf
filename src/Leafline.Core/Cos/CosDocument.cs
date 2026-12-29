@@ -52,6 +52,7 @@ namespace Leafline.Core.Cos
         private CosDocument(ByteStore store) { Store = store; }
 
         public int NextNumber => _next;
+        public List<int> Numbers() => _xref.Where(e => e.Value != null).Select(e => e.Key).ToList();
         public int ObjectCount => _xref.Count;
         public bool HasLogChanges => _xref.Values.Any(e => e.LogLength > 0);
 
