@@ -6,7 +6,7 @@ A small, fast PDF reader and editor for Windows 10 and 11. It covers the everyda
 
 ## Download
 
-Get the zip from [Releases](../../releases/latest), extract it anywhere and run `LeaflinePDF.exe`. The same package works on 64-bit and 32-bit Windows. Windows on ARM is untested.
+Get the zip from [Releases](../../releases/latest), extract it anywhere and run `LeaflinePDF.exe`. The package holds the parts for 64-bit and 32-bit Windows; only 64-bit has been tested as a whole. Windows on ARM is untested.
 
 It uses .NET Framework 4.8, which is already part of Windows 10 (1903 and later) and Windows 11. The program is not code-signed, so Windows SmartScreen may show a warning the first time.
 
@@ -34,14 +34,17 @@ Measured on the same laptop (Core i5-8365U, 16 GB, Windows 11):
 | Processor use when idle | about 0 % | 6-7 % of one core |
 | Size on disk | 16 MB | 1.4 GB |
 
-Leafline shows the first page about 0.3 seconds after it starts, for the 1000-page file too. Startup times are not in the table because the two were not measured the same way. It has not been tested on low-end hardware; limited to a single processor core, an earlier build took about 2 seconds.
+Leafline shows the first page about 0.3 seconds after it starts, for the 1000-page file too. Startup times are not in the table because the two were not measured the same way. The memory figures are taken right after opening; paging through all 1000 pages brings Leafline to about 125 MB.
+
+A real low-end laptop has not been tested. In a simulation, with the program limited to half of one processor core and 256 MB, the first page took about 1 second and paging could pause for about 0.3 seconds.
 
 ## Limits worth knowing
 
 - Fill & Sign places a picture of your signature. It does not create certificate-based digital signatures, but it does show and check existing ones.
 - Existing text is edited one run at a time; paragraphs do not reflow.
 - Word export keeps paragraphs and pictures, not tables or columns.
-- XFA forms and form scripts (JavaScript) do not run.
+- XFA forms and form scripts (JavaScript) do not run. There are no form buttons or calculated fields.
+- In a signed file, deleted content stays in the earlier signed version inside the file.
 - Added text in right-to-left and complex scripts is not shaped properly.
 - After redacting, look through the saved file before you share it. Search-and-redact shows its marks first so you can check them, and looks for leftovers afterwards, but no check can read words inside pictures or text drawn as shapes.
 
