@@ -46,6 +46,8 @@ namespace Leafline.App
                 if (shot != null) { Capture(form, files[0], args[Array.IndexOf(args, "--screenshot") + 2], Option); return captured ? 0 : 1; }
                 using (new Handoff(form))
                 {
+                    // When the file is ready in time, the window appears with its page instead of flashing the home screen.
+                    if (early != null && !settings.Flag("restoreSession", false)) form.Load += (s, e) => { try { if (early.Wait(200)) form.OpenFile(files[0]); } catch (AggregateException) { /* reported after the window is shown */ } };
                     Trace(form); form.Shown += (s, e) => form.Post(() =>
                     {
                         if (settings.Flag("restoreSession", false)) form.ReopenSession(); foreach (var f in files) form.OpenFile(f);

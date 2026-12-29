@@ -24,7 +24,7 @@ namespace Leafline.App
         /// <param name="total">content length</param><param name="view">visible length</param>
         public void Set(double total, double view, double v)
         {
-            double m = Math.Max(0, total - view); v = Math.Max(0, Math.Min(m, v));
+            double m = total - view < 1 ? 0 : total - view; v = Math.Max(0, Math.Min(m, v));
             if (m == max && view == page && v == value) return;
             max = m; page = view; value = v; Enabled = m > 0; Invalidate();
         }
