@@ -46,7 +46,7 @@ namespace Leafline.App
         void SetCacheLimit()
         {
             long ram = Native.PhysicalMemory();
-            IsLowMemory = ram <= 4600L << 20; int mb = Preferences.Int("cacheMb", 0); BitmapCache.Shared.Limit = (long)(mb > 0 ? Math.Max(32, Math.Min(1024, mb)) : IsLowMemory ? 64 : ram <= 9L << 30 ? 96 : 160) << 20;
+            IsLowMemory = ram <= 4600L << 20; int mb = Preferences.Int("cacheMb", 0); BitmapCache.Shared.Limit = (long)(mb > 0 ? Math.Max(32, Math.Min(1024, mb)) : IsLowMemory ? 48 : ram <= 9L << 30 ? 64 : 80) << 20;
         }
 
         // ---------- window ----------
