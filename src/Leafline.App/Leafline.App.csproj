@@ -8,5 +8,6 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup><EmbeddedResource Include="app.ico" LogicalName="app.ico" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Leafline.App.Tests" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\Leafline.Core\Leafline.Core.csproj" /></ItemGroup>
 </Project>

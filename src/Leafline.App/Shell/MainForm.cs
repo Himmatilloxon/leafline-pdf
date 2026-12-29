@@ -100,6 +100,8 @@ namespace Leafline.App
             m.Closed += (s, e) => this.Post(m.Dispose); m.Show(tabs, at);
         }
 
+        void FixOrder() { int i = 0; foreach (var c in new Control[] { body, rightSplitter, right, groupBar, toolbar, tabs, menu, status }) Controls.SetChildIndex(c, i++); }
+
         // ---------- right-hand pane ----------
         public void ShowSidePane(string title)
         {
@@ -111,7 +113,7 @@ namespace Leafline.App
             }
             if (!sidePanes.TryGetValue(p.Title, out var c)) { c = p.CreateControl(this); c.Dock = DockStyle.Fill; sidePanes[p.Title] = c; right.Controls.Add(c); c.BringToFront(); Theme.Apply(c); }
             foreach (var o in sidePanes.Values) o.Visible = o == c; openSide = p.Title; foreach (var b in sideBar.Items.OfType<ToolStripButton>()) b.Checked = b.Name == "Side_" + p.Title;
-            if (!readMode && !fullScreen) right.Visible = rightSplitter.Visible = true; c.Focus(); RefreshCommands();
+            if (!readMode && !fullScreen) right.Visible = rightSplitter.Visible = true; FixOrder(); c.Focus(); RefreshCommands();
         }
         internal bool SidePaneOpen => right.Visible;
         internal void ToggleSidePane(bool? on = null)
@@ -126,7 +128,7 @@ namespace Leafline.App
         {
             bool clean = readMode || fullScreen; SuspendLayout(); menu.Visible = !fullScreen && Preferences.Flag("menubar", true); tabs.Visible = !fullScreen; toolbar.Visible = !clean && Preferences.Flag("toolbar", true); groupBar.Visible = toolbar.Visible && groupBar.Items.Count > 0; status.Visible = !clean && Preferences.Flag("statusbar", true);
             if (clean) { if (right.Visible) savedRight = true; right.Visible = rightSplitter.Visible = false; } else if (savedRight) { savedRight = false; right.Visible = rightSplitter.Visible = true; }
-            foreach (var t in tabs.Tabs) t.Nav.SetVisible(!clean); ResumeLayout(true); RefreshCommands();
+            foreach (var t in tabs.Tabs) t.Nav.SetVisible(!clean); FixOrder(); ResumeLayout(true); RefreshCommands();
         }
         internal bool ReadMode => readMode;
         internal bool IsFullScreen => fullScreen;

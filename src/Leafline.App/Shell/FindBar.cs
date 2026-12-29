@@ -46,7 +46,7 @@ namespace Leafline.App
         protected override void OnPaint(PaintEventArgs e) { using (var p = new Pen(Theme.Current.Border)) e.Graphics.DrawLine(p, 0, Height - 1, Width, Height - 1); }
         public void Open(string text = null)
         {
-            Visible = true; if (!string.IsNullOrWhiteSpace(text)) { box.Text = text.Trim(); } box.Focus(); box.SelectAll(); if (Session != null) ApplyHits();
+            Visible = true; tab.FixOrder(); if (!string.IsNullOrWhiteSpace(text)) { box.Text = text.Trim(); } box.Focus(); box.SelectAll(); if (Session != null) ApplyHits();
         }
         public void CloseBar() { typing.Stop(); Visible = false; tab.View.searchHits = null; tab.View.activeHit = null; tab.View.Canvas.Invalidate(); tab.View.Canvas.Focus(); }
         void Start(bool jump)
@@ -75,7 +75,7 @@ namespace Leafline.App
             Show(Session.Hits[next]);
         }
         /// <summary>Used by the advanced search window.</summary>
-        public void Preset(string text, bool useCase, bool word) { matchCase.Checked = useCase; wholeWord.Checked = word; Visible = true; box.Text = text; typing.Stop(); Start(false); }
+        public void Preset(string text, bool useCase, bool word) { matchCase.Checked = useCase; wholeWord.Checked = word; Visible = true; tab.FixOrder(); box.Text = text; typing.Stop(); Start(false); }
         public void DocumentEdited() { if (Session != null && Visible) Start(false); else { Session?.Dispose(); Session = null; Current = null; } }
         protected override void Dispose(bool d) { if (d) { typing.Dispose(); Session?.Dispose(); } base.Dispose(d); }
     }

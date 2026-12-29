@@ -31,11 +31,11 @@ namespace Leafline.App
         {
             try { path = Path.GetFullPath(path); } catch (Exception e) { ShowError(e.Message); return false; }
             int i = tabs.Tabs.FindIndex(t => string.Equals(t.Document.FilePath, path, StringComparison.OrdinalIgnoreCase)); if (i >= 0) { Activate(i); return true; }
-            var doc = Load(path); if (doc == null) return false;
+            var doc = Read(path); if (doc == null) return false;
             Preferences.AddRecent(path); var tab = AddTab(doc, Path.GetFileName(path));
             tab.View.LoadState(state ?? (Preferences.Flag("restoreView", true) ? Preferences.LastView(path) : null)); Announce(tab); return true;
         }
-        IPdfDocument Load(string path)
+        IPdfDocument Read(string path)
         {
             string password = null; var early = path == EarlyPath ? Early : null; Early = null;
             while (true)
@@ -158,7 +158,7 @@ namespace Leafline.App
             var session = tabs.Tabs.Select(t => t.Document.FilePath).Where(p => p != null && !IsTemporary(p)).ToArray(); var active = Tab?.Document.FilePath;
             foreach (var t in tabs.Tabs.ToArray()) if (t.Document.IsModified && !CloseTab(t)) { e.Cancel = true; return; }
             closing = true; foreach (var t in tabs.Tabs.ToArray()) { Remember(t); DropRecovery(t); } if (session.Length > 0) { Preferences.SetList("session", session); Preferences.Set("session.active", active); }
-            SavePlacement(); Preferences.Save();
+            SavePlacement(); if (!offscreen) Preferences.Save();
         }
         protected override void OnFormClosed(FormClosedEventArgs e) { Theme.Changed -= ApplyTheme; recovery?.Dispose(); foreach (var t in tabs.Tabs.ToArray()) { tabs.Tabs.Remove(t); t.Dispose(); } base.OnFormClosed(e); }
         internal void ReopenSession() { var active = Preferences.Get("session.active"); foreach (var f in Preferences.List("session")) if (File.Exists(f)) OpenFile(f); int i = tabs.Tabs.FindIndex(t => t.Document.FilePath == active); if (i >= 0) Activate(i); }
@@ -203,7 +203,7 @@ namespace Leafline.App
             var answer = MessageBox.Show(this, "Leafline PDF did not close normally. Unsaved changes were kept for:\n\n" + string.Join("\n", files.Take(8).Select(f => "• " + Path.GetFileName(Origin(f)))) + "\n\nOpen the recovered copies? The original files were not changed.", "Recover documents", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             foreach (var f in files)
             {
-                if (answer == DialogResult.Yes) { var doc = Load(f); if (doc != null) { var t = AddTab(doc, "Recovered - " + Path.GetFileName(Origin(f))); t.ShowBanner("Recovered copy of " + Path.GetFileName(Origin(f)) + ". Save it to keep it.", "Save as…", () => SaveTab(t, true)); t.RecoveryFile = f; continue; } }
+                if (answer == DialogResult.Yes) { var doc = Read(f); if (doc != null) { var t = AddTab(doc, "Recovered - " + Path.GetFileName(Origin(f))); t.ShowBanner("Recovered copy of " + Path.GetFileName(Origin(f)) + ". Save it to keep it.", "Save as…", () => SaveTab(t, true)); t.RecoveryFile = f; continue; } }
                 Discard(f);
             }
         }
