@@ -67,7 +67,7 @@ namespace Leafline.App.Dialogs
                 if (one && first.Kind != AnnotationKind.Redaction) text = d.Field("Text", first.Contents, 4);
                 if (one && first.Modified.HasValue) d.Note("Last changed " + first.Modified.Value.ToString("g"));
                 if (first.Kind != AnnotationKind.Stamp) def = d.Tick("Use this look for new comments of this type", false);
-                if (!d.Run()) return; if (mine != null && mine.Checked && author.Text.Trim().Length > 0) host.Settings.UserName = author.Text.Trim();
+                if (!d.Run()) return; if (mine != null && mine.Checked && author.Text.Trim().Length > 0 && author.Text.Trim() != host.Settings.UserName) host.Settings.UserName = author.Text.Trim();
                 using (doc.BeginEdit("Change properties"))
                     foreach (var i in items)
                     {

@@ -215,6 +215,12 @@ namespace Leafline.App.Tools
             return new PointF(from.X + (dx < 0 ? -s : s), from.Y + (dy < 0 ? -s : s));
         }
         public static PointF Clamp(PointF p, SizeF page) => new PointF(Math.Max(0, Math.Min(page.Width, p.X)), Math.Max(0, Math.Min(page.Height, p.Y)));
+        /// <summary>Box dragged from one point to another that keeps width / height and stays on the page.</summary>
+        public static RectangleF Proportional(PointF from, PointF to, float ratio, SizeF page)
+        {
+            bool left = to.X < from.X, up = to.Y < from.Y; float w = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y) * ratio);
+            w = Math.Max(1, Math.Min(w, Math.Min(left ? from.X : page.Width - from.X, (up ? from.Y : page.Height - from.Y) * ratio))); return new RectangleF(left ? from.X - w : from.X, up ? from.Y - w / ratio : from.Y, w, w / ratio);
+        }
         public static RectangleF Clamp(RectangleF r, SizeF page)
         {
             r.X = Math.Max(0, Math.Min(r.X, page.Width - r.Width)); r.Y = Math.Max(0, Math.Min(r.Y, page.Height - r.Height));

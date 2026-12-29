@@ -47,7 +47,7 @@ namespace Leafline.App.Tools
         {
             var page = Doc.GetPageSize(Page); float ratio = _image.Width / (float)_image.Height;
             if (Geo.Dist(Start, Now) < Tol(6)) { float w = Math.Min(page.Width * 0.5f, _image.Width * 0.75f), h = w / ratio; if (h > page.Height * 0.5f) { h = page.Height * 0.5f; w = h * ratio; } return Geo.Clamp(new RectangleF(Start.X - w / 2, Start.Y - h / 2, w, h), page); }
-            var r = Geo.Rect(Start, Now); float ww = Math.Max(r.Width, r.Height * ratio); return new RectangleF(Now.X < Start.X ? Start.X - ww : Start.X, Now.Y < Start.Y ? Start.Y - ww / ratio : Start.Y, ww, ww / ratio);
+            return Geo.Proportional(Start, Now, ratio, page);
         }
         protected override void Released() { Doc.Content.AddImage(Page, Box(), _image); Finished(); }
         public override void PaintOverlay(Graphics g, int page, Func<RectangleF, RectangleF> toClient) { if (Dragging && page == Page) { var r = toClient(Box()); g.DrawImage(_image, r); Ghost.Dashed(g, r); } }
