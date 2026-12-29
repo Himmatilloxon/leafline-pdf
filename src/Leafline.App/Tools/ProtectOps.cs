@@ -130,7 +130,7 @@ namespace Leafline.App.Tools
         {
             new KeyValuePair<string, string>("Words or phrases (one per line)", null),
             new KeyValuePair<string, string>("E-mail addresses", @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"),
-            new KeyValuePair<string, string>("Phone numbers", @"(?<![\w.])(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{1,4}\)[\s.\-]?)?\d{2,4}(?:[\s.\-]\d{2,4}){2,4}(?![\w])"),
+            new KeyValuePair<string, string>("Phone numbers", @"(?<![\w.])(?:(?:\+?\d{1,3}[\s.\-]?)?\(\d{1,5}\)[\s.\-]?\d{2,7}(?:[\s.\-]\d{2,4}){0,4}|\+\d{1,3}[\s.\-]?\d{2,4}(?:[\s.\-]?\d{2,4}){1,4}|\d{2,4}(?:[\s.\-]\d{2,4}){2,4})(?!\w)"),
             new KeyValuePair<string, string>("Payment card numbers", @"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)"),
             new KeyValuePair<string, string>("Dates", @"(?<!\d)(?:\d{1,2}[./\-]\d{1,2}[./\-](?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2})(?!\d)")
         };
