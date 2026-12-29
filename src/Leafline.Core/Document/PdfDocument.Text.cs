@@ -240,7 +240,7 @@ namespace Leafline.Core
                     var box = Box.From(Cos.Nums(a.Value, "Rect"));
                     if (box.IsEmpty) continue;
                     var l = new PdfLink { Bounds = geo.ToPageRect(box) };
-                    ReadTarget(a.Value, out l.TargetPage, out l.TargetPoint, out l.Uri);
+                    ReadTarget(a.Value, out l.TargetPage, out l.TargetPoint, out l.Uri, out l.TargetView);
                     if (l.TargetPage >= 0 || l.Uri != null) r.Add(l);
                 }
                 return r;

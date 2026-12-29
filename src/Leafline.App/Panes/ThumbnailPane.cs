@@ -15,7 +15,7 @@ namespace Leafline.App
     {
         readonly MainForm shell; readonly DocumentTab tab; readonly IPdfDocument doc; readonly ThinScrollBar bar = new ThinScrollBar(true);
         readonly BitmapCache cache = new BitmapCache { Limit = 8L << 20 }; readonly SortedSet<int> selected = new SortedSet<int>(); readonly Timer pause = new Timer { Interval = 150 };
-        int anchor, focus, size, scroll, version, lastPage = -1, dropAt = -1, downPage = -1; bool dragging, boxDrag, pendingSingle, pendingToggle; Point down; RectangleF lastPart;
+        int anchor, focus, size, scroll, version, lastPage = -1, dropAt = -1, downPage = -1; bool dragging, boxDrag, pendingSingle, pendingToggle, pendingAlone; Point down; RectangleF lastPart;
 
         public ThumbnailPane(MainForm owner, DocumentTab t)
         {
@@ -109,12 +109,12 @@ namespace Leafline.App
         // ---------- mouse ----------
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            leading = true; Focus(); down = e.Location; downPage = PageAt(e.Location); dragging = boxDrag = pendingSingle = pendingToggle = false;
+            leading = true; Focus(); down = e.Location; downPage = PageAt(e.Location); dragging = boxDrag = pendingSingle = pendingToggle = pendingAlone = false;
             if (downPage < 0) { selected.Clear(); Invalidate(); return; }
             if (e.Button == MouseButtons.Right) { if (!selected.Contains(downPage)) Single(downPage); return; }
             if (e.Button != MouseButtons.Left) return;
             if ((ModifierKeys & Keys.Shift) != 0) { if ((ModifierKeys & Keys.Control) == 0) selected.Clear(); for (int i = Math.Min(anchor, downPage); i <= Math.Max(anchor, downPage); i++) selected.Add(i); focus = downPage; }
-            else if ((ModifierKeys & Keys.Control) != 0) { if (selected.Contains(downPage)) pendingToggle = true; else selected.Add(downPage); anchor = focus = downPage; } // a selected page may be the start of a copy: it is only taken out on release
+            else if ((ModifierKeys & Keys.Control) != 0) { if (selected.Contains(downPage)) pendingToggle = true; else { selected.Add(downPage); pendingAlone = true; } anchor = focus = downPage; } // a selected page may be the start of a copy: it is only taken out on release
             else
             {
                 var box = ViewBox(); var pic = Picture(downPage);
@@ -136,7 +136,7 @@ namespace Leafline.App
                 tab.View.CenterOn(lastPage, new PointF(v.X + v.Width / 2 + (e.X - down.X) * s.Width / r.Width, v.Y + v.Height / 2 + (e.Y - down.Y) * s.Height / r.Height)); down = e.Location; return;
             }
             var ds = SystemInformation.DragSize;
-            if (!dragging && (Math.Abs(e.X - down.X) > ds.Width || Math.Abs(e.Y - down.Y) > ds.Height) && selected.Count > 0) dragging = true;
+            if (!dragging && (Math.Abs(e.X - down.X) > ds.Width || Math.Abs(e.Y - down.Y) > ds.Height) && selected.Count > 0) { dragging = true; if (pendingAlone) Single(downPage); } // Ctrl+dragging a page that was not selected copies just that page
             if (!dragging) return; if (!ClientRectangle.Contains(e.Location)) { DragOut(); return; } DragCursor();
             int at = CanArrange ? InsertAt(e.Location) : -1; if (at != dropAt) { dropAt = at; Invalidate(); }
             if (e.Y < this.Px(20)) { scroll -= this.Px(16); Moved(); } else if (e.Y > Height - this.Px(20)) { scroll += this.Px(16); Moved(); }

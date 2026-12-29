@@ -174,9 +174,12 @@ namespace Leafline.Core
         IEnumerable<SearchHit> Search(string query, SearchOptions options, int startPage, CancellationToken ct); // lazily, wraps round
         IReadOnlyList<PdfLink> GetLinks(int page);   // link annotations + detected web URLs
     }
+    /// <summary>How a destination wants to be shown. Zoom is 1 for 100 %, 0 = keep; Area is a part of the page that should fill the window.</summary>
+    public sealed class PdfTargetView { public PdfFit Fit; public float Zoom; public RectangleF? Area; }
     public sealed class PdfLink
     {
         public RectangleF Bounds; public int TargetPage = -1; public PointF? TargetPoint; public string Uri;
+        public PdfTargetView TargetView;                    // null = keep the zoom
     }
 
     // ---- Annotations ----
@@ -332,6 +335,7 @@ namespace Leafline.Core
     public sealed class PdfBookmark
     {
         public string Title; public int Page = -1; public PointF? Point; public string Uri; public bool Open;
+        public PdfTargetView View;                          // null = keep the zoom, or when editing, what is stored
         public bool Bold, Italic; public Color? Color;      // Color null = the reader's default
         /// <summary>Set by the engine; identifies the stored bookmark. Keep it when editing, so that actions and styles survive. Null for new ones.</summary>
         public string Source;

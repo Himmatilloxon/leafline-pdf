@@ -93,16 +93,16 @@ namespace Leafline.App.Dialogs
             if (_busy || _wanted.Length == 0) return; _busy = true; int page = _wanted[0], gen = _gen, size = _size; var s = _doc.GetPageSize(page); float k = size / Math.Max(s.Width, s.Height); var px = new Rectangle(0, 0, Math.Max(1, (int)(s.Width * k)), Math.Max(1, (int)(s.Height * k)));
             ThreadPool.QueueUserWorkItem(_ => { Bitmap b = null; try { b = _doc.Render(page, k, px, 0, RenderFlags.Default, CancellationToken.None); } catch (Exception) { /* shown as an empty page */ } if (!IsHandleCreated || IsDisposed) { b?.Dispose(); return; } Kit.Post(this, () => { _busy = false; if (gen != _gen || size != _size) b?.Dispose(); else if (b == null) _failed.Add(page); else { if (_thumbs.TryGetValue(page, out var o)) o?.Dispose(); _thumbs[page] = b; } Invalidate(); }); });
         }
-        private Point _pointer;
+        private Point _pointer; private int _added = -1; // the page this Ctrl+press added: dragging it copies just that page
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            base.OnMouseDown(e); Focus(); int i = Hit(e.Location); _down = e.Location; _pressed = -1; _toggle = false; if (i < 0) { if (ModifierKeys == Keys.None) { _sel.Clear(); Raise(); } return; }
-            if ((ModifierKeys & Keys.Shift) != 0) { if ((ModifierKeys & Keys.Control) == 0) _sel.Clear(); for (int p = Math.Min(i, _anchor); p <= Math.Max(i, _anchor); p++) _sel.Add(p); } else if ((ModifierKeys & Keys.Control) != 0) { if (_sel.Contains(i)) { _pressed = i; _toggle = true; } else _sel.Add(i); _anchor = i; } else { if (_sel.Contains(i)) _pressed = i; else { _sel.Clear(); _sel.Add(i); } _anchor = i; }
+            base.OnMouseDown(e); Focus(); int i = Hit(e.Location); _down = e.Location; _pressed = _added = -1; _toggle = false; if (i < 0) { if (ModifierKeys == Keys.None) { _sel.Clear(); Raise(); } return; }
+            if ((ModifierKeys & Keys.Shift) != 0) { if ((ModifierKeys & Keys.Control) == 0) _sel.Clear(); for (int p = Math.Min(i, _anchor); p <= Math.Max(i, _anchor); p++) _sel.Add(p); } else if ((ModifierKeys & Keys.Control) != 0) { if (_sel.Contains(i)) { _pressed = i; _toggle = true; } else { _sel.Add(i); _added = i; } _anchor = i; } else { if (_sel.Contains(i)) _pressed = i; else { _sel.Clear(); _sel.Add(i); } _anchor = i; }
             _focus = i; Raise();
         }
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            base.OnMouseMove(e); if (e.Button != MouseButtons.Left || _sel.Count == 0) return; _pointer = e.Location; if (!_drag && Math.Abs(e.X - _down.X) + Math.Abs(e.Y - _down.Y) > 8 && Hit(_down) >= 0) { _drag = true; _scroll.Start(); } if (_drag) { DragCursor(); _insert = InsertAt(e.Location); Invalidate(); }
+            base.OnMouseMove(e); if (e.Button != MouseButtons.Left || _sel.Count == 0) return; _pointer = e.Location; if (!_drag && Math.Abs(e.X - _down.X) + Math.Abs(e.Y - _down.Y) > 8 && Hit(_down) >= 0) { _drag = true; _scroll.Start(); if (_added >= 0) { _sel.Clear(); _sel.Add(_added); Raise(); } } if (_drag) { DragCursor(); _insert = InsertAt(e.Location); Invalidate(); }
         }
         private void DragCursor() => Cursor = (ModifierKeys & Keys.Control) != 0 ? Ui.CopyCursor : Cursors.SizeAll;
         protected override void OnKeyUp(KeyEventArgs e) { if (_drag) DragCursor(); base.OnKeyUp(e); }

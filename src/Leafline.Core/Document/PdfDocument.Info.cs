@@ -187,12 +187,21 @@ namespace Leafline.Core
             {
                 var l = EmbeddedFiles();
                 if (index < 0 || index >= l.Count) throw new ArgumentOutOfRangeException(nameof(index));
-                var gone = l[index].Value as CosRef; l.RemoveAt(index);
+                var gone = l[index].Value as CosRef; var data = Streams(Cos.Resolve(l[index].Value)); l.RemoveAt(index); foreach (var f in l) data.ExceptWith(Streams(Cos.Resolve(f.Value)));
                 WriteEmbeddedFiles(l);
-                // /AF keeps a second reference to the same file.
-                var cat = Cos.Catalog; var af = Cos.Array(cat, "AF");
-                if (af != null && gone != null && af.Items.RemoveAll(x => gone.Equals(x)) > 0) { if (af.Owner > 0) Cos.Touch(af); Cos.Touch(cat); }
+                // /AF of the document or a page may list the file a second time, as the same object or as a copy with the same data. It must not stay behind unseen.
+                foreach (var d in new[] { Cos.Catalog }.Concat(Enumerable.Range(0, AllPages().Count).Select(NeedPage)))
+                {
+                    var af = Cos.Array(d, "AF"); if (af == null) continue;
+                    if (af.Items.RemoveAll(x => gone != null && gone.Equals(x) || Streams(Cos.Resolve(x)).Overlaps(data)) == 0) continue;
+                    if (af.Count == 0) d["AF"] = null; if (af.Owner > 0) Cos.Touch(af); Cos.Touch(d);
+                }
             });
+        }
+        /// <summary>Object numbers of the data a file specification refers to.</summary>
+        private HashSet<int> Streams(object spec)
+        {
+            var r = new HashSet<int>(); if (Cos.Dict(spec as CosDict, "EF") is CosDict ef) foreach (var v in ef.Items.Values) if (v is CosRef c) r.Add(c.Num); return r;
         }
 
         // ------------------------------------------------------------ signatures

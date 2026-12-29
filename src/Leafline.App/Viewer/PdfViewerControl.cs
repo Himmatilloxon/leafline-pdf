@@ -396,6 +396,24 @@ namespace Leafline.App
             if (page < 0 || page >= sizes.Length) return;
             CloseEditor(true); Record(); ScrollTo(page, point); Scrolled(false);
         }
+        /// <summary>Follows a bookmark or link, including the zoom it asks for; recorded in the history.</summary>
+        internal void GoToView(int page, PointF? point, PdfTargetView v)
+        {
+            if (page < 0 || page >= sizes.Length) return;
+            if (v == null) { if (point.HasValue) GoToPoint(page, point.Value); else GoTo(page); return; }
+            CloseEditor(true); StopAnimation(); Record(); float was = zoom; current = page;
+            if (v.Area is RectangleF a && a.Width > 0 && a.Height > 0) { bool side = rotation % 180 != 0; zoomMode = ZoomMode.Custom; zoom = Clamp((float)(zoom * Math.Min(ViewW / ((side ? a.Height : a.Width) * Px1), ViewH / ((side ? a.Width : a.Height) * Px1)))); }
+            else SetTarget(v.Fit, v.Zoom);
+            ApplyFit(); ScrollTo(page, v.Area?.Location ?? point ?? PointF.Empty);
+            if (zoomMode == ZoomMode.FitPage && Continuous) { var b = PageBox(page); scrollY = b.Y - (ViewH - b.H) / 2.0; }
+            if (zoom != was) ZoomMoved(); Scrolled(false);
+        }
+        void SetTarget(PdfFit fit, float z)
+        {
+            switch (fit) { case PdfFit.Page: zoomMode = ZoomMode.FitPage; break; case PdfFit.Width: zoomMode = ZoomMode.FitWidth; break; case PdfFit.Height: zoomMode = ZoomMode.FitHeight; break; case PdfFit.Visible: zoomMode = ZoomMode.FitVisible; break; default: if (z > 0) { zoomMode = ZoomMode.Custom; zoom = Clamp(z); } break; }
+        }
+        /// <summary>The zoom of this window, to be stored in a bookmark.</summary>
+        internal PdfTargetView TargetView() => zoomMode == ZoomMode.Custom ? new PdfTargetView { Zoom = zoom } : new PdfTargetView { Fit = zoomMode == ZoomMode.FitPage ? PdfFit.Page : zoomMode == ZoomMode.FitHeight ? PdfFit.Height : zoomMode == ZoomMode.FitVisible ? PdfFit.Visible : PdfFit.Width };
         public void GoTo(int page, RectangleF? area = null)
         {
             if (page < 0 || page >= sizes.Length) return;
@@ -499,8 +517,7 @@ namespace Leafline.App
                 case "TwoPageLeft": case "TwoPageRight": arrangement = PageArrangement.TwoUp; cover = v.PageLayout == "TwoPageRight"; break;
             }
             Arrange(); int page = v.Page >= 0 && v.Page < sizes.Length ? v.Page : 0; current = page;
-            switch (v.Fit) { case PdfFit.Page: zoomMode = ZoomMode.FitPage; break; case PdfFit.Width: zoomMode = ZoomMode.FitWidth; break; case PdfFit.Height: zoomMode = ZoomMode.FitHeight; break; case PdfFit.Visible: zoomMode = ZoomMode.FitVisible; break; default: if (v.Zoom > 0) { zoomMode = ZoomMode.Custom; zoom = Clamp(v.Zoom); } break; }
-            ApplyFit(); ScrollTo(page, v.Point ?? PointF.Empty); Scrolled(false);
+            SetTarget(v.Fit, v.Zoom); ApplyFit(); ScrollTo(page, v.Point ?? PointF.Empty); Scrolled(false);
         }
 
         // ---------- presentation ----------

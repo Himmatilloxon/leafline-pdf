@@ -419,7 +419,7 @@ namespace Leafline.Core
             {
                 var kids = Remap(b.Children, to, keepWeb); bool hit = to.TryGetValue(b.Page, out int p);
                 if (!hit && kids.Count == 0 && !(keepWeb && b.Uri != null)) continue;
-                r.Add(new PdfBookmark { Title = b.Title, Page = hit ? p : -1, Point = hit ? b.Point : null, Uri = b.Uri, Open = b.Open, Bold = b.Bold, Italic = b.Italic, Color = b.Color, Children = kids });
+                r.Add(new PdfBookmark { Title = b.Title, Page = hit ? p : -1, Point = hit ? b.Point : null, View = hit ? b.View : null, Uri = b.Uri, Open = b.Open, Bold = b.Bold, Italic = b.Italic, Color = b.Color, Children = kids });
             }
             return r;
         }

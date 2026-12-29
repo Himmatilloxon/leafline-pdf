@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Leafline.Tests
 {
-    /// <summary>Objects that are usually indirect may also be written directly inside their parent.</summary>
+    /// <summary>Small hand-written files. Objects that are usually indirect may also be written directly inside their parent.</summary>
     public class InlineObjectTests
     {
         static void Write(string path, params string[] objects)
@@ -37,6 +37,24 @@ namespace Leafline.Tests
             }
         }
 
+        [Theory, InlineData(true), InlineData(false)]
+        public void A_deleted_attachment_leaves_nothing_behind_in_associated_files(bool addFirst)
+        {
+            using (var w = new Work())
+            {
+                string Bare(int n) => Spec(n).Substring(Spec(n).IndexOf('<'));
+                Write(w["a.pdf"], "<</Type/Catalog/Pages 2 0 R/Names<</EmbeddedFiles<</Names[" + Spec(1) + Spec(2) + Spec(3) + "]>>>>/AF[" + Bare(1) + Bare(2) + Bare(3) + "]>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/AF[" + Bare(2) + "]>>",
+                    "<</Type/EmbeddedFile/Length 4>>stream\none1\nendstream", "<</Type/EmbeddedFile/Length 4>>stream\ntwo2\nendstream", "<</Type/EmbeddedFile/Length 4>>stream\nthr3\nendstream");
+                File.WriteAllText(w["zz.txt"], "new4");
+                using (var d = PdfEngine.Open(w["a.pdf"])) { if (addFirst) d.Attachments.Add(w["zz.txt"]); d.Attachments.Delete(1); d.SaveCopy(w["b.pdf"]); d.Save(w["c.pdf"]); }
+                foreach (var f in new[] { "b.pdf", "c.pdf" })
+                {
+                    using (var d = PdfEngine.Open(w[f])) Assert.Equal("f1.txt=one1 f3.txt=thr3" + (addFirst ? " zz.txt=new4" : ""), Files(d));
+                    Assert.Equal("ok", Util.Py("d=pymupdf.open(f)\nfor x in range(1,d.xref_length()):\n  o=d.xref_object(x)\n  assert 'f2.txt' not in o, o\n  assert not d.xref_is_stream(x) or d.xref_stream(x)!=b'two2', x\nprint('ok')", w[f]));
+                }
+            }
+        }
+
         [Fact]
         public void Inline_form_fields_survive_copying_pages_between_files()
         {
@@ -50,6 +68,32 @@ namespace Leafline.Tests
                     Assert.Equal(6, d.PageCount); Assert.Equal("one=one! two=two!", string.Join(" ", d.Forms.GetPage(1).OrderBy(f => f.Name).Select(f => f.Name + "=" + f.Value)));
                     var raw = Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(w["out.pdf"])); Assert.DoesNotContain("/Type/Page/T(", raw.Replace(" ", ""));
                 }
+            }
+        }
+
+        internal static void Destinations(string path)
+        {
+            var views = new[] { "/FitH 150", "/Fit", "/XYZ 0 200 2", "/XYZ 0 200 0", "/FitR 20 30 120 80", "/FitV 0", "/XYZ null null null" }; string marks = "";
+            var o = new List<string> { "<</Type/Catalog/Pages 2 0 R/Outlines 6 0 R>>", "<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]/Count 3>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Annots[<</Type/Annot/Subtype/Link/Rect[10 10 60 30]/Dest[5 0 R/XYZ 0 200 3]>>]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]>>", "<</Type/Outlines/First 7 0 R/Last " + (6 + views.Length) + " 0 R/Count " + views.Length + ">>" };
+            for (int i = 0; i < views.Length; i++) { marks = "<</Title(b" + i + ")/Parent 6 0 R/Dest[5 0 R" + views[i] + "]" + (i > 0 ? "/Prev " + (6 + i) + " 0 R" : "") + (i < views.Length - 1 ? "/Next " + (8 + i) + " 0 R" : "") + ">>"; o.Add(marks); }
+            Write(path, o.ToArray());
+        }
+        static string Views(IPdfDocument d, IEnumerable<PdfBookmark> l = null) => string.Join(" ", (l ?? d.Outline.Get()).Select(b => b.Page + ":" + (b.View == null ? "keep" : b.View.Area.HasValue ? "area" + b.View.Area.Value.Width + "x" + b.View.Area.Value.Height : b.View.Fit + "/" + b.View.Zoom)));
+
+        [Fact]
+        public void Destinations_keep_their_zoom_through_edits_copies_and_combining()
+        {
+            using (var w = new Work())
+            {
+                Destinations(w["d.pdf"]); const string want = "2:Width/0 2:Page/0 2:None/2 2:keep 2:area100x50 2:Height/0 2:keep";
+                using (var d = PdfEngine.Open(w["d.pdf"]))
+                {
+                    Assert.Equal(want, Views(d)); Assert.Equal(3f, d.Text.GetLinks(0).Single().TargetView.Zoom); var l = d.Outline.Get().ToList(); l[0].Title = "x"; d.Outline.Set(l); Assert.Equal(want, Views(d));
+                    l = d.Outline.Get().ToList(); foreach (var b in l) b.Page = 1; d.Outline.Set(l); Assert.Equal(want.Replace("2:", "1:"), Views(d)); // written anew
+                    l = d.Outline.Get().ToList(); l[1].View = new PdfTargetView { Zoom = 1.5f }; l[3].View = new PdfTargetView { Fit = PdfFit.Visible }; l.Add(new PdfBookmark { Title = "n", Page = 0 }); d.Outline.Set(l); d.SaveCopy(w["e.pdf"]);
+                }
+                using (var d = PdfEngine.Open(w["e.pdf"])) Assert.Equal("1:Width/0 1:None/1.5 1:None/2 1:Visible/0 1:area100x50 1:Height/0 1:keep 0:keep", Views(d));
+                Assert.Equal("ok", Util.Py("d=pymupdf.open(f)\nassert len(d.get_toc())==8\nprint('ok')", w["e.pdf"]));
             }
         }
     }
