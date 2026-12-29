@@ -156,7 +156,7 @@ namespace Leafline.Core
             Store.Dispose();
             Store = store; Cos = cos; _password = pw; _protection = cos.Crypt; _fileId = CosWriter.FileId(cos);
             _securityChanged = false; _forceFull = false; _redacted = false; _signedBase = false;
-            _undo.Clear(); _redo.Clear();
+            _undo.Clear(); _redo.Clear(); _outlineKey = NewOutlineKey();
             _layerState.Clear();
             if (layers != null)
             {

@@ -149,7 +149,7 @@ namespace Leafline.Core
             text = (text ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
             EditObject(o, "Edit text", (p, e) =>
             {
-                var fonts = new FontSet(Cos);
+                var fonts = new FontSet(Cos) { OneFont = true };
                 e.Text = (t, addFont, first) =>
                 {
                     var r = t.Prefix();
@@ -229,7 +229,7 @@ namespace Leafline.Core
             var list = (words ?? new HiddenWord[0]).Where(w => !string.IsNullOrEmpty(w.Text) && w.Box.Width > 0 && w.Box.Height > 0).ToList(); if (list.Count == 0) return;
             Edit("Recognise text", Change(ChangeKind.Page, page), () =>
             {
-                var p = NeedPage(page); var font = OcrFont(); var g = Geometry(page);
+                var p = NeedPage(page); var font = OcrFont(); var g = Geometry(page); RemoveOcrLayer(p, font);
                 string name = null; var fonts = OwnCategory(OwnResources(p), "Font");
                 foreach (var kv in fonts.Items) if (kv.Value is CosRef r && r.Num == font.Num) name = kv.Key;
                 if (name == null) { name = AddResource(OwnResources(p), "Font", font, "LFo"); Cos.Touch(p); }
@@ -243,6 +243,20 @@ namespace Leafline.Core
                 }
                 AddPageContent(p, o.ToString(), false);
             });
+        }
+        /// <summary>Takes out our own earlier layer, so that recognising again does not double the text.</summary>
+        private void RemoveOcrLayer(CosDict page, CosRef font)
+        {
+            var names = new HashSet<string>(); if (Cos.Dict(Cos.Resolve(Cos.Inherited(page, "Resources")) as CosDict, "Font") is CosDict all) foreach (var kv in all.Items) if (kv.Value is CosRef r && r.Num == font.Num) names.Add(kv.Key);
+            if (names.Count == 0 || !(Cos.Get(page, "Contents") is CosArray arr)) return;
+            var keep = new CosArray();
+            foreach (var x in arr.Items)
+            {
+                // The layer is a stream of its own that shows text in this font only.
+                bool layer = false; if (Cos.Resolve(x) is CosStream s) { var ops = ContentParser.Parse(Cos.Decode(s)).ToList(); var tf = ops.Where(o => o.Name == "Tf").ToList(); layer = tf.Count > 0 && tf.All(o => names.Contains(o.NameArg(0))) && ops.All(o => new[] { "q", "Q", "cm", "BT", "ET", "Tr", "Tf", "Tz", "Td", "Tj" }.Contains(o.Name)); }
+                if (!layer) keep.Add(x);
+            }
+            if (keep.Count < arr.Count) { page["Contents"] = keep; Cos.Touch(page); }
         }
         private const string OcrFontName = "LeaflineInvisible";
         /// <summary>A font whose codes are UTF-16 units and whose only glyph is a box; shared by all pages.</summary>

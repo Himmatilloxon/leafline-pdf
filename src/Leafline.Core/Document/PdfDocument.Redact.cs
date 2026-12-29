@@ -138,12 +138,42 @@ namespace Leafline.Core
                 var t = Cos.Text(d, "Title"); var c = Clean(t); if (c != t) { d.SetText("Title", c); Cos.Touch(d); }
                 stack.Push(Cos.Get(d, "Next")); stack.Push(Cos.Get(d, "First"));
             }
+            var fonts = new Fonts.FontSet(Cos);
             for (int i = 0, n = AllPages().Count; i < n; i++)
-                foreach (var a in AnnotDicts(i))
+            {
+                List<PdfAnnotation> loaded = null; int k = -1;
+                foreach (var a in AnnotDicts(i).ToList())
                 {
-                    var t = Cos.Text(a.Value, "Contents"); var c = Clean(t); if (c == t) continue;
-                    a.Value.SetText("Contents", c); a.Value["RC"] = null; if (a.Value.Owner > 0) Cos.Touch(a.Value);
+                    k++; var d = a.Value; var kind = KindOf(d); if (kind == AnnotationKind.Widget) continue; bool changed = false, drawn = false;
+                    foreach (var key in new[] { "Contents", "Subj" }) { var t = Cos.Text(d, key); var c = Clean(t); if (c != t) { d.SetText(key, c); changed = true; } }
+                    var ap = Cos.Dict(d, "AP"); if (ap != null) foreach (var f in Appearances(ap)) { var s = new ShownText(this, null); s.RunStream(f, Mx.Identity); if (s.Texts.Concat(new[] { s.Shown.AllText }).Any(t => Clean(t) != t)) drawn = true; }
+                    if (!changed && !drawn) continue; if (changed || Cos.Text(d, "RC") is string rc && Clean(rc) != rc) d["RC"] = null;
+                    if (ap != null && (kind == AnnotationKind.FreeText || kind == AnnotationKind.Callout))
+                    {
+                        var id = AnnotId(i, k, a.Key, d); loaded = loaded ?? LoadAnnotations(i).ToList(); var cur = loaded.FirstOrDefault(x => x.Id == id);
+                        d["AP"] = null; if (cur != null) { cur = DeepClone(cur); cur.Contents = Cos.Text(d, "Contents") ?? ""; WriteBody(d, cur, fonts); }
+                    }
+                    else if (drawn)
+                    {
+                        // The picture of a stamp or another program's comment: its lettering goes, its shapes stay.
+                        CosDict Bare(CosDict m) { var o = new CosDict(); foreach (var kv in m.Items) { var v = Cos.Resolve(kv.Value); o[kv.Key] = v is CosStream s ? new TextStripper(this).RunStream(s, Mx.Identity) ?? kv.Value : v is CosDict sub ? Bare(sub) : kv.Value; } return o; }
+                        d["AP"] = Bare(ap);
+                    }
+                    if (d.Owner > 0) Cos.Touch(d); else Cos.Touch(NeedPage(i));
                 }
+            }
+            fonts.Finish();
+        }
+
+        private IEnumerable<CosStream> Appearances(CosDict ap, int depth = 0)
+        {
+            foreach (var v in ap.Items.Values) { var o = Cos.Resolve(v); if (o is CosStream s) yield return s; else if (o is CosDict d && depth < 3) foreach (var x in Appearances(d, depth + 1)) yield return x; }
+        }
+        private sealed class TextStripper : ContentRewriter
+        {
+            public TextStripper(PdfDocument d) : base(d) { VisitMasks = true; }
+            protected override List<ContentOp> OnText(TextOp t, Level l) { Dirty(l); var r = t.Prefix(); r.Add(t.Without(x => true)); return r; }
+            protected override ContentOp OnMarkedEnd(ContentOp begin, Level l) => begin.Name == "BDC" ? new ContentOp("BMC", begin.Args[0]) : null;
         }
 
         /// <summary>Whether the renderer still finds characters under the marks.</summary>

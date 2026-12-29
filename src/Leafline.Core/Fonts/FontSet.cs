@@ -64,6 +64,8 @@ namespace Leafline.Core.Fonts
         private readonly HashSet<Slot> _used = new HashSet<Slot>();
         private readonly string _prefix;
         // Object numbers grow with every edit, so names of different edits never clash on a page.
+        /// <summary>Uses a single font for the whole text where one covers it, so that it stays one piece.</summary>
+        public bool OneFont;
         public FontSet(CosDocument d) { _d = d; _prefix = "LF" + d.NextNumber.ToString("X") + "x"; }
 
         public static double[] StandardWidth(int family, bool bold, bool italic)
@@ -97,16 +99,16 @@ namespace Leafline.Core.Fonts
             "Leelawadee UI", "Ebrima", "Gadugi", "Segoe UI Historic", "Cambria Math", "Segoe UI Emoji"
         };
 
+        private static IEnumerable<string> Candidates(FontFace st, int std)
+        {
+            if (std < 0) yield return st.Family;
+            if (std == 1 || std < 0 && FontFace.LooksSerif(st.Family)) yield return "Times New Roman";
+            if (std == 2 || std < 0 && FontFace.LooksMono(st.Family)) yield return "Courier New";
+            foreach (var f in Fallbacks) yield return f;
+        }
         private static SystemFont FindFor(int cp, FontFace st, int std)
         {
-            IEnumerable<string> Order()
-            {
-                if (std < 0) yield return st.Family;
-                if (std == 1 || std < 0 && FontFace.LooksSerif(st.Family)) yield return "Times New Roman";
-                if (std == 2 || std < 0 && FontFace.LooksMono(st.Family)) yield return "Courier New";
-                foreach (var f in Fallbacks) yield return f;
-            }
-            foreach (var n in Order())
+            foreach (var n in Candidates(st, std))
             {
                 var f = SystemFont.Get(n, st.Bold, st.Italic) ?? SystemFont.Get(n, false, false);
                 if (f != null && f.Glyph(cp) != 0) return f;
@@ -124,6 +126,13 @@ namespace Leafline.Core.Fonts
             text = (text ?? "").Replace('\t', ' ');
             int std = FontFace.Standard(st.Family);
             if (std < 0 && SystemFont.Get(st.Family, false, false) == null) std = FontFace.LooksMono(st.Family) ? 2 : FontFace.LooksSerif(st.Family) ? 1 : 0;
+            SystemFont one = null;
+            if (OneFont)
+            {
+                var all = new List<int>(); for (int i = 0; i < text.Length; i++) { int c = char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? char.ConvertToUtf32(text[i], text[++i]) : text[i]; if (!Invisible(c)) all.Add(c); }
+                bool Plain(int c) { try { return c < 0x10000 && Ansi.GetBytes(new[] { (char)c })[0] >= 32; } catch (EncoderFallbackException) { return false; } }
+                if (std < 0 || !all.All(Plain)) one = Candidates(st, std).Select(n => SystemFont.Get(n, st.Bold, st.Italic) ?? SystemFont.Get(n, false, false)).FirstOrDefault(f => f != null && all.All(c => f.Glyph(c) != 0));
+            }
             Slot cur = null; var hex = new StringBuilder(); var src = new StringBuilder(); double w = 0; SystemFont last = null;
             void Flush() { if (cur != null && hex.Length > 0) { r.Add(new TextRun { Font = cur, Hex = hex.ToString(), Width = w, Text = src.ToString() }); _used.Add(cur); } hex.Clear(); src.Clear(); w = 0; }
             for (int i = 0; i < text.Length; i++)
@@ -135,7 +144,8 @@ namespace Leafline.Core.Fonts
                 int code = -1;
                 if (std >= 0 && cp < 0x10000) { try { code = Ansi.GetBytes(new[] { (char)cp })[0]; } catch (EncoderFallbackException) { } }
                 Slot s; int glyph = 0;
-                if (code >= 32 && !(cp == ' ' && cur?.Sys != null)) s = StandardSlot(std, st.Bold, st.Italic);
+                if (one != null) { s = SystemSlot(one); glyph = one.Glyph(cp); }
+                else if (code >= 32 && !(cp == ' ' && cur?.Sys != null)) s = StandardSlot(std, st.Bold, st.Italic);
                 else
                 {
                     // Stay in the previous font while it has the glyph; spaces never switch fonts.

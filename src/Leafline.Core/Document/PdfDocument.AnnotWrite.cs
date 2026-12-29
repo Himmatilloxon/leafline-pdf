@@ -110,13 +110,18 @@ namespace Leafline.Core
                     var src = OwnAnnots(NeedPage(f.Page)); src.Items.RemoveAll(x => x is CosRef xr && xr.Num == r.Num);
                     OwnAnnots(NeedPage(a.Page)).Add(r); d["P"] = new CosRef(PageNum(a.Page)); d["Popup"] = null;
                 }
+                // Only moved: everything another program stored, such as a cloudy border, keeps its shape.
+                var step = new SizeF(a.Bounds.X - old.Bounds.X, a.Bounds.Y - old.Bounds.Y);
+                bool pure = !moved && a.Kind != AnnotationKind.Link && Math.Abs(a.Bounds.Width - old.Bounds.Width) < .01f && Math.Abs(a.Bounds.Height - old.Bounds.Height) < .01f && !float.IsNaN(step.Width + step.Height) && !float.IsInfinity(step.Width + step.Height)
+                    && (SamePoints(a.Strokes, old.Strokes, SizeF.Empty) || SamePoints(a.Strokes, old.Strokes, step)) && (SameQuads(a.Quads, old.Quads, SizeF.Empty) || SameQuads(a.Quads, old.Quads, step));
                 NormaliseGeometry(a, old);
                 bool style = moved || a.Color.ToArgb() != old.Color.ToArgb() || a.FillColor?.ToArgb() != old.FillColor?.ToArgb() || a.Opacity != old.Opacity || a.BorderWidth != old.BorderWidth
                     || a.FontName != old.FontName || a.FontSize != old.FontSize || a.TextColor.ToArgb() != old.TextColor.ToArgb() || a.Image != null || a.AttachmentPath != null
                     || a.Kind == AnnotationKind.Stamp && a.StampName != old.StampName
                     || (a.Kind == AnnotationKind.FreeText || a.Kind == AnnotationKind.Callout) && a.Contents != old.Contents;
                 var shift = new SizeF(a.Bounds.X - old.Bounds.X, a.Bounds.Y - old.Bounds.Y);
-                bool geometry = !SameShape(a, old, shift), translated = !geometry && (Math.Abs(shift.Width) > 1e-4 || Math.Abs(shift.Height) > 1e-4);
+                if (pure) shift = step;
+                bool geometry = !pure && !SameShape(a, old, shift), translated = !geometry && (Math.Abs(shift.Width) > 1e-4 || Math.Abs(shift.Height) > 1e-4);
                 WriteCommon(d, a);
                 if (a.Kind == AnnotationKind.Link) WriteBody(d, a, null);
                 else if (style || geometry)

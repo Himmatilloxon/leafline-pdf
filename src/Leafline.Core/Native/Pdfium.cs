@@ -151,12 +151,14 @@ namespace Leafline.Core.Native
         }
 
         /// <summary>Returns null on failure and sets the PDFium error code.</summary>
+        /// <summary>The standard uses the first 127 bytes of a password; PDFium would use all.</summary>
+        private static byte[] PasswordBytes(Encoding e, string s) { var b = e.GetBytes(s); Array.Resize(ref b, Math.Min(b.Length, 127) + 1); b[b.Length - 1] = 0; return b; }
         public static NativeDoc Load(Cos.ByteStore source, string password, out uint error)
         {
             Pdfium.Ensure();
             error = 0;
             // PDFium wants UTF-8 for AES-256 files; older handlers used 8-bit encodings.
-            var tries = password == null ? new byte[][] { null } : new[] { Encoding.UTF8.GetBytes(password + "\0"), Cos.CosText.Latin1.GetBytes(password + "\0") };
+            var tries = password == null ? new byte[][] { null } : new[] { PasswordBytes(Encoding.UTF8, password.Normalize(NormalizationForm.FormKC)), PasswordBytes(Encoding.UTF8, password), PasswordBytes(Cos.CosText.Latin1, password) };
             foreach (var pw in tries)
             {
                 var d = new NativeDoc(source);
