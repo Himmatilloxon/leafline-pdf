@@ -628,7 +628,12 @@ namespace Leafline.Core.Cos
         /// <summary>Switches to the state before or after a revision.</summary>
         public void Apply(CosRevision r, bool undo)
         {
-            foreach (var kv in r.Changes) _xref[kv.Key] = undo ? kv.Value.Key : kv.Value.Value;
+            foreach (var kv in r.Changes)
+            {
+                // An object created by the edit does not exist before it.
+                var e = undo ? kv.Value.Key : kv.Value.Value;
+                if (e == null) _xref.Remove(kv.Key); else _xref[kv.Key] = e;
+            }
             var t = undo ? r.TrailerBefore : r.TrailerAfter;
             Trailer = new CosDict();
             foreach (var kv in t.Items) Trailer.Items[kv.Key] = kv.Value;
