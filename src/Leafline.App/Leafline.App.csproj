@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Leafline.App</RootNamespace>
+    <AssemblyName>LeaflinePDF</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\Leafline.Core\Leafline.Core.csproj" /></ItemGroup>
+</Project>
