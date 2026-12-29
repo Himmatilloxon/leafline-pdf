@@ -19,6 +19,14 @@ namespace Leafline.App.Tests
             Jump(new PdfTargetView { Fit = PdfFit.Width }); Assert.Equal(ZoomMode.FitWidth, v.ZoomMode); v.History(-1); w.Settle(); Assert.Equal(0, v.CurrentPage); Assert.Equal(1f, v.Zoom, 3);
             Jump(new PdfTargetView { Fit = PdfFit.Page }); Assert.Equal(ZoomMode.FitPage, v.ZoomMode); Jump(new PdfTargetView { Zoom = 2 }); Assert.Equal(2f, v.Zoom, 3); Jump(null); Assert.Equal(1f, v.Zoom, 3);
             Jump(new PdfTargetView { Area = new System.Drawing.RectangleF(100, 100, 120, 60) }); var r = v.VisiblePart(page); Assert.True(v.Zoom > 1.5f && r.Width >= 119 && r.Height >= 59, v.Zoom + " " + r);
+            // Turned views: the target stays in the window.
+            foreach (var arrangement in new[] { "view.continuous", "view.single" }) for (int turn = 0; turn < 4; turn++)
+            {
+                w.Form.Run(arrangement); var area = new System.Drawing.RectangleF(300, 420, 120, 60); var win = new System.Drawing.RectangleF(-2, -2, v.Canvas.Width + 4, v.Canvas.Height + 4);
+                Jump(new PdfTargetView { Area = area }); var c = v.PageToClient(page, area); Assert.True(win.Contains(c), arrangement + " " + turn + " area " + c + " in " + win);
+                v.GoTo(0); b.Point = new System.Drawing.PointF(300, 420); b.View = new PdfTargetView { Zoom = 2 }; go.Invoke(pane, new object[] { tree.Nodes[0] }); w.Settle(); c = v.PageToClient(page, new System.Drawing.RectangleF(300, 420, 20, 12)); Assert.True(win.Contains(c), arrangement + " " + turn + " point " + c + " in " + win);
+                w.Form.Run("view.rotateright");
+            }
             v.SetZoom(1.25f); Assert.Equal(1.25f, v.TargetView().Zoom, 3); v.SetZoom(ZoomMode.FitWidth); Assert.Equal(PdfFit.Width, v.TargetView().Fit);
         });
     }

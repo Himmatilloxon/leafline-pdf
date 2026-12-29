@@ -166,10 +166,11 @@ namespace Leafline.App
             if (entries.Count == 0) top.DropDownItems.Add(new ToolStripMenuItem("(nothing here)") { Enabled = false });
         }
         static string Shorten(string path) { if (path.Length <= 60) return path; var f = Path.GetFileName(path); return f.Length > 55 ? f : Path.GetPathRoot(path) + "…\\" + f; }
+        /// <summary>Also the plain keys that the page itself handles.</summary>
+        static string KeyText(AppCommand c) { switch (c.Id) { case "view.first": return "Home"; case "view.last": return "End"; case "view.previous": return "Left"; case "view.next": return "Right"; default: return Ui.KeyText(c.Shortcut); } }
         ToolStripMenuItem Item(AppCommand c)
         {
-            var i = new ToolStripMenuItem(c.Text) { Name = c.Id, ShortcutKeyDisplayString = Ui.KeyText(c.Shortcut), Enabled = CanRun(c), Checked = IsChecked(c), ToolTipText = c.ToolTip == Ui.Plain(c.Text) ? null : c.ToolTip };
-            if (c.Id == "view.first") i.ShortcutKeyDisplayString = "Home"; else if (c.Id == "view.last") i.ShortcutKeyDisplayString = "End"; else if (c.Id == "view.previous") i.ShortcutKeyDisplayString = "Left"; else if (c.Id == "view.next") i.ShortcutKeyDisplayString = "Right";
+            var i = new ToolStripMenuItem(c.Text) { Name = c.Id, ShortcutKeyDisplayString = KeyText(c), Enabled = CanRun(c), Checked = IsChecked(c), ToolTipText = c.ToolTip == Ui.Plain(c.Text) ? null : c.ToolTip };
             if (c.Id == "edit.undo" && i.Enabled && !string.IsNullOrEmpty(Document.UndoLabel)) i.Text += " " + Document.UndoLabel.Replace("&", "&&"); if (c.Id == "edit.redo" && i.Enabled && !string.IsNullOrEmpty(Document.RedoLabel)) i.Text += " " + Document.RedoLabel.Replace("&", "&&");
             if (c.Icon != null && !i.Checked) i.Image = Icons.Get(c.Icon, this.Px(16), Theme.Current); if (Tab != null && (Document.Permissions & c.Requires) != c.Requires) i.ToolTipText = "The author of this document does not allow this.";
             i.Click += (s, e) => Run(c); return i;
@@ -224,7 +225,7 @@ namespace Leafline.App
         }
         ToolStripButton Button(AppCommand c)
         {
-            int s = this.Px(20); string key = Ui.KeyText(c.Shortcut), tip = Ui.Plain(string.IsNullOrEmpty(c.ToolTip) ? c.Text : c.ToolTip); var b = new ToolStripButton { Name = c.Id, Tag = c, DisplayStyle = ToolStripItemDisplayStyle.Image, Image = Icons.Get(c.Icon ?? c.Id, s, Theme.Current), ImageScaling = ToolStripItemImageScaling.None, Padding = new Padding(this.Px(3)), AccessibleName = Ui.Plain(c.Text), ToolTipText = tip + (key == "" ? "" : " (" + key + ")") };
+            int s = this.Px(20); string key = KeyText(c), tip = Ui.Plain(string.IsNullOrEmpty(c.ToolTip) ? c.Text : c.ToolTip); var b = new ToolStripButton { Name = c.Id, Tag = c, DisplayStyle = ToolStripItemDisplayStyle.Image, Image = Icons.Get(c.Icon ?? c.Id, s, Theme.Current), ImageScaling = ToolStripItemImageScaling.None, Padding = new Padding(this.Px(3)), AccessibleName = Ui.Plain(c.Text), ToolTipText = tip + (key == "" ? "" : " (" + key + ")") };
             b.Click += (x, e) => Run(c); return b;
         }
 

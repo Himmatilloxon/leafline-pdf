@@ -382,11 +382,18 @@ namespace Leafline.App
             if (toBottom && !Continuous) scrollY = 1e15;
             Scrolled(false);
         }
-        void ScrollTo(int page, PointF point)
+        /// <param name="area">the part of the page to show from its corner on; empty = as much as the window holds</param>
+        void ScrollTo(int page, PointF point, SizeF area = default(SizeF))
         {
             StopAnimation(); current = page;
             if (!Continuous && zoomMode != ZoomMode.Custom) zoom = FitZoom(zoomMode);
             var b = PageBox(page); var p = point.IsEmpty ? PointF.Empty : Rotate(page, point);
+            if (!point.IsEmpty && rotation != 0)
+            {
+                // What follows the point on the page lies in another direction on the screen.
+                if (area.IsEmpty) area = rotation % 180 != 0 ? new SizeF((float)((ViewH - EdgeGap) / Px1), (float)((ViewW - EdgeGap) / Px1)) : new SizeF((float)((ViewW - EdgeGap) / Px1), (float)((ViewH - EdgeGap) / Px1));
+                var q = Rotate(page, new PointF(point.X + area.Width, point.Y + area.Height)); p = new PointF(Math.Max(0, Math.Min(p.X, q.X)), Math.Max(0, Math.Min(p.Y, q.Y)));
+            }
             scrollY = b.Y + p.Y * Px1 - (p.Y <= 0 ? EdgeGap : 0);
             if (b.W > ViewW) scrollX = b.X + p.X * Px1 - EdgeGap; else scrollX = (ContentWidth - ViewW) / 2;
         }
@@ -402,9 +409,9 @@ namespace Leafline.App
             if (page < 0 || page >= sizes.Length) return;
             if (v == null) { if (point.HasValue) GoToPoint(page, point.Value); else GoTo(page); return; }
             CloseEditor(true); StopAnimation(); Record(); float was = zoom; current = page;
-            if (v.Area is RectangleF a && a.Width > 0 && a.Height > 0) { bool side = rotation % 180 != 0; zoomMode = ZoomMode.Custom; zoom = Clamp((float)(zoom * Math.Min(ViewW / ((side ? a.Height : a.Width) * Px1), ViewH / ((side ? a.Width : a.Height) * Px1)))); }
+            if (v.Area is RectangleF a && a.Width > 0 && a.Height > 0) { bool side = rotation % 180 != 0; zoomMode = ZoomMode.Custom; zoom = Clamp((float)(zoom * Math.Min((ViewW - 2 * EdgeGap) / ((side ? a.Height : a.Width) * Px1), (ViewH - 2 * EdgeGap) / ((side ? a.Width : a.Height) * Px1)))); }
             else SetTarget(v.Fit, v.Zoom);
-            ApplyFit(); ScrollTo(page, v.Area?.Location ?? point ?? PointF.Empty);
+            ApplyFit(); if (v.Area is RectangleF shown) ScrollTo(page, shown.Location, shown.Size); else ScrollTo(page, point ?? PointF.Empty);
             if (zoomMode == ZoomMode.FitPage && Continuous) { var b = PageBox(page); scrollY = b.Y - (ViewH - b.H) / 2.0; }
             if (zoom != was) ZoomMoved(); Scrolled(false);
         }

@@ -15,7 +15,7 @@ namespace Leafline.App.Tools
         private const PdfPermissions A = PdfPermissions.Annotate;
 
         private static AppCommand Mark(AnnotationKind k, string text, int order) => Kit.Cmd("comment." + k.ToString().ToLowerInvariant(), text, M, order, k.ToString().ToLowerInvariant(),
-            h => MarkupActions.Run(h, k), A, text.Replace("&", "") + " selected text, or drag over text", k == AnnotationKind.Squiggly ? null : "comment", isChecked: h => h.View?.Tool is MarkupTool t && t.Name == Kit.Describe(k));
+            h => MarkupActions.Run(h, k), A, text.Replace("&", "").Replace(" Text", "") + " the selected text, or drag over text", k == AnnotationKind.Squiggly ? null : "comment", isChecked: h => h.View?.Tool is MarkupTool t && t.Name == Kit.Describe(k));
         internal static AppCommand Tool(string id, string text, string menu, int order, string icon, Func<IAppHost, IViewerTool> make, PdfPermissions p, string toolbar = null, Keys key = Keys.None)
         {
             IViewerTool last = null;
