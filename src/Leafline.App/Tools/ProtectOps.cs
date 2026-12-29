@@ -17,7 +17,7 @@ namespace Leafline.App.Tools
         {
             var doc = h.Document;
             if (!doc.IsOwnerUnlocked) { Kit.Info(h, "Password and permissions", "This document is protected. Open it with its owner (permissions) password to change the protection."); return; }
-            if (!Kit.ConfirmSigned(h)) return;
+            if (!RedactOps.ConfirmMarks(h, doc, "Saving") || !Kit.ConfirmRewrite(h, "Setting a password")) return;
             using (var d = new FormDialog(h, "Password and permissions", "Save as…"))
             {
                 var u = d.Field("Password to open", "", 1, true); var u2 = d.Field("Repeat password to open", "", 1, true);
@@ -54,7 +54,7 @@ namespace Leafline.App.Tools
 
         public static void Remove(IAppHost h)
         {
-            var doc = h.Document; IPdfDocument owner = null;
+            var doc = h.Document; IPdfDocument owner = null; if (!RedactOps.ConfirmMarks(h, doc, "Saving") || !Kit.ConfirmRewrite(h, "Removing the protection")) return;
             try
             {
                 if (!doc.IsOwnerUnlocked)
@@ -82,7 +82,7 @@ namespace Leafline.App.Tools
 
         public static void Sanitize(IAppHost h)
         {
-            var doc = h.Document; int att = doc.Attachments.Get().Count, layers = doc.GetLayers().Count(l => !l.Visible), com = 0; var m = doc.GetMetadata(); var found = new List<string>();
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Saving a clean copy") || !Kit.ConfirmRewrite(h, "Removing hidden information")) return; int att = doc.Attachments.Get().Count, layers = doc.GetLayers().Count(l => !l.Visible), com = 0; var m = doc.GetMetadata(); var found = new List<string>();
             if (!h.RunWithProgress("Looking for hidden information", (p, ct) =>
             {
                 for (int i = 0; i < doc.PageCount; i++) { ct.ThrowIfCancellationRequested(); com += doc.Annotations.GetPage(i).Count(a => a.Kind != AnnotationKind.Link); p.Report(i / (double)doc.PageCount); }
@@ -109,6 +109,16 @@ namespace Leafline.App.Tools
             for (int i = 0; i < doc.PageCount; i++) { ct.ThrowIfCancellationRequested(); r.AddRange(AnnotationCache.Get(doc, i).Where(a => a.Kind == AnnotationKind.Redaction)); }
             return r;
         }
+        /// <summary>Marked is not removed: says so before the content leaves the program. Asks again only when the number of marks changed.</summary>
+        public static bool ConfirmMarks(IAppHost h, IPdfDocument doc, string action, ref int accepted)
+        {
+            if (doc == null) return true;
+            List<PdfAnnotation> m = null; if (!h.RunWithProgress("Looking for redaction marks", (p, ct) => m = Marks(doc, ct))) return false;
+            if (m.Count == 0 || m.Count == accepted) return true; int pages = m.Select(a => a.Page).Distinct().Count();
+            if (!Kit.Confirm(h, "Redactions not applied", m.Count + (m.Count == 1 ? " redaction mark on " : " redaction marks on ") + pages + (pages == 1 ? " page has" : " pages have") + " not been applied. The marked text and pictures are still in the document and can be read by anyone who gets it.\n\nTo remove them, cancel and choose Tools > Redact > Apply Redactions.\n\n" + action + " anyway?")) return false;
+            accepted = m.Count; return true;
+        }
+        public static bool ConfirmMarks(IAppHost h, IPdfDocument doc, string action) { int n = 0; return ConfirmMarks(h, doc, action, ref n); }
         private static PdfAnnotation Mark(IAppHost h, int page, RectangleF[] q) => MarkupActions.Build(h, AnnotationKind.Redaction, page, q, "");
         public static void Pages(IAppHost h)
         {

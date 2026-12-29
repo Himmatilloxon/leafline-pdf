@@ -170,6 +170,19 @@ namespace Leafline.App.Tools
             }
         }
 
+        /// <summary>{page} is the place of the page in the document, or its place among the chosen pages; both counted from <paramref name="first"/>.</summary>
+        internal static void AddNumbered(IPdfDocument doc, string label, int[] pages, HeaderFooterOptions op, bool byPlace, int first, IProgress<double> pr = null)
+        {
+            var last = (first - 1 + (byPlace ? doc.PageCount : pages.Length)).ToString(); string X(string t) => t?.Replace("{pages}", last);
+            op.HeaderLeft = X(op.HeaderLeft); op.HeaderCenter = X(op.HeaderCenter); op.HeaderRight = X(op.HeaderRight); op.FooterLeft = X(op.FooterLeft); op.FooterCenter = X(op.FooterCenter); op.FooterRight = X(op.FooterRight);
+            bool numbered = new[] { op.HeaderLeft, op.HeaderCenter, op.HeaderRight, op.FooterLeft, op.FooterCenter, op.FooterRight }.Any(t => t != null && t.Contains("{page}"));
+            using (doc.BeginEdit(label))
+                for (int i = 0; i < pages.Length;) // the engine counts up from the first page of each call, so pages that follow each other go together
+                {
+                    int n = 1; while (i + n < pages.Length && (!byPlace || !numbered || pages[i + n] == pages[i] + n)) n++;
+                    op.StartNumber = first + (byPlace ? pages[i] : i); doc.Content.AddHeaderFooter(pages.Skip(i).Take(n).ToArray(), op); op.BatesStart += n; i += n; pr?.Report(i / (double)pages.Length);
+                }
+        }
         public static void HeaderFooter(IAppHost h, bool bates)
         {
             var doc = h.Document; var s = h.Settings; string title = doc.GetMetadata()?.Title ?? ""; string Get(string k, string f) => bates ? f : s.Get("hf." + k, f); using (var d = new FormDialog(h, bates ? "Bates numbering" : "Header and footer", "Add"))
@@ -178,15 +191,19 @@ namespace Leafline.App.Tools
                 var names = new[] { "Header left", "Header centre", "Header right", "Footer left", "Footer centre", "Footer right" }; var keys = new[] { "hl", "hc", "hr", "fl", "fc", "fr" }; var t = new TextBox[6]; TextBox lastBox = null;
                 for (int i = 0; i < 6; i++) { t[i] = d.Field(names[i], bates ? (i == 5 ? "{bates}" : "") : Get(keys[i], i == 4 ? "{page} / {pages}" : "")); var box = t[i]; box.Enter += (o, e) => lastBox = box; }
                 var tokens = new FlowLayoutPanel { AutoSize = true }; foreach (var tk in new[] { "{page}", "{pages}", "{date}", "{title}", "{file}" }.Concat(bates ? new[] { "{bates}" } : new string[0])) { var b = new Button { Text = tk, AutoSize = true, Margin = new Padding(0, 0, 4, 0), Name = "Token" + tk.Trim('{', '}'), AccessibleName = "Insert " + tk, AutoSizeMode = AutoSizeMode.GrowAndShrink }; b.Click += (o, e) => { var x = lastBox ?? t[4]; x.SelectedText = tk; x.Focus(); }; tokens.Controls.Add(b); }
-                d.Custom("Insert", tokens); var size = d.Number("Font size", 10, 4, 72, 1); var color = d.Colour("Colour", Color.Black); var margin = d.Number("Distance from edge (pt)", 28, 5, 200); var start = d.Number("First page number", 1, 0, 99999); var pages = d.Pages(doc, h.View);
+                d.Custom("Insert", tokens); var size = d.Number("Font size", 10, 4, 72, 1); var color = d.Colour("Colour", Color.Black); var margin = d.Number("Distance from edge (pt)", 28, 5, 200); var pages = d.Pages(doc, h.View); var count = d.Choice("Number pages", new[] { "By their place in the document", "Only the chosen pages, one after the other" }); var start = d.Number("First page number", 1, 0, 99999);
                 d.Check(() => t.All(x => x.Text.Trim().Length == 0) ? "Type at least one header or footer text." : bates && !t.Any(x => x.Text.Contains("{bates}")) ? "Put {bates} into one of the fields." : null);
-                string Sub(string x) => x.Replace("{page}", start.Value.ToString()).Replace("{pages}", doc.PageCount.ToString()).Replace("{date}", DateTime.Now.ToString("d")).Replace("{title}", title).Replace("{file}", Kit.BaseName(doc)).Replace("{bates}", bates ? prefix.Text + ((long)bstart.Value).ToString("D" + (int)digits.Value) + suffix.Text : "");
+                // number of a page, and the last number, for the chosen way of counting
+                int[] Chosen() { try { return pages.GetSet(); } catch (FormatException) { return new int[0]; } }
+                int Number(int page, int[] all) => (int)start.Value + (count.SelectedIndex == 0 ? page : Math.Max(0, Array.IndexOf(all, page))); int Last(int[] all) => (int)start.Value - 1 + (count.SelectedIndex == 0 ? doc.PageCount : all.Length);
+                string Sub(string x) => x.Replace("{page}", Number(h.View.CurrentPage, Chosen()).ToString()).Replace("{pages}", Last(Chosen()).ToString()).Replace("{date}", DateTime.Now.ToString("d")).Replace("{title}", title).Replace("{file}", Kit.BaseName(doc)).Replace("{bates}", bates ? prefix.Text + ((long)bstart.Value).ToString("D" + (int)digits.Value) + suffix.Text : "");
                 var prev = d.Side(new PagePreview(doc, h.View.CurrentPage, (g, sz) =>
                 {
                     using (var f = new Font("Arial", (float)size.Value, GraphicsUnit.Pixel)) using (var b = new SolidBrush(color.Color)) for (int i = 0; i < 6; i++) { if (t[i].Text.Length == 0) continue; var x = Sub(t[i].Text); var m = g.MeasureString(x, f); float mr = (float)margin.Value; g.DrawString(x, f, b, i % 3 == 0 ? mr : i % 3 == 1 ? (sz.Width - m.Width) / 2 : sz.Width - mr - m.Width, i < 3 ? mr : sz.Height - mr - m.Height); }
                 })); d.Edited += () => prev.Invalidate(); if (!d.Run()) return;
-                if (!bates) for (int i = 0; i < 6; i++) s.Set("hf." + keys[i], t[i].Text); var p = pages.GetSet(); var op = new HeaderFooterOptions { HeaderLeft = t[0].Text, HeaderCenter = t[1].Text, HeaderRight = t[2].Text, FooterLeft = t[3].Text, FooterCenter = t[4].Text, FooterRight = t[5].Text, FontSize = (float)size.Value, Color = color.Color, Margin = (float)margin.Value, StartNumber = (int)start.Value };
-                if (bates) { op.BatesPrefix = prefix.Text; op.BatesSuffix = suffix.Text; op.BatesDigits = (int)digits.Value; op.BatesStart = (int)bstart.Value; } h.RunWithProgress(bates ? "Adding numbers" : "Adding header and footer", (pr, ct) => doc.Content.AddHeaderFooter(p, op));
+                if (!bates) for (int i = 0; i < 6; i++) s.Set("hf." + keys[i], t[i].Text); var p = pages.GetSet();                 var op = new HeaderFooterOptions { HeaderLeft = t[0].Text, HeaderCenter = t[1].Text, HeaderRight = t[2].Text, FooterLeft = t[3].Text, FooterCenter = t[4].Text, FooterRight = t[5].Text, FontSize = (float)size.Value, Color = color.Color, Margin = (float)margin.Value };
+                if (bates) { op.BatesPrefix = prefix.Text; op.BatesSuffix = suffix.Text; op.BatesDigits = (int)digits.Value; op.BatesStart = (int)bstart.Value; } bool byPlace = count.SelectedIndex == 0; int first = (int)start.Value;
+                h.RunWithProgress(bates ? "Adding numbers" : "Adding header and footer", (pr, ct) => AddNumbered(doc, bates ? "Add Bates numbers" : "Add header and footer", p, op, byPlace, first, pr));
             }
         }
 

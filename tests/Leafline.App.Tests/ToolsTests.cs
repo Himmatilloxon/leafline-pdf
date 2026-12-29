@@ -71,5 +71,61 @@ namespace Leafline.App.Tests
             Drag(C(100, 112), C(140, 132)); var moved = doc.Annotations.GetPage(0).Single(); Assert.InRange(moved.Bounds.X - one.Bounds.X, 38, 42); Assert.InRange(moved.Bounds.Width - one.Bounds.Width, -0.5, 0.5);
             Assert.True(w.Form.Run("edit.undo")); Assert.True(w.Form.Run("edit.undo")); Assert.Empty(doc.Annotations.GetPage(0));
         });
+
+        [Fact]
+        public void CommentsPaneFillsEveryTimeItOpens()
+        {
+            for (int n = 0; n < 8; n++)
+                Window.Run("annotations.pdf", w =>
+                {
+                    w.Form.ShowSidePane("Comments"); var list = Find<ListBox>(w.Form, "CommentList"); w.Until(() => list.Items.Count > 0, "comments");
+                });
+        }
+
+        [Fact]
+        public void PostReachesAControlWithoutAHandle() => Window.Run(null, w =>
+        {
+            using (var c = new Panel())
+            {
+                bool a = false, b = false; System.Threading.Tasks.Task.Run(() => { c.Post(() => a = true); Kit.Post(c, () => b = true); }).Wait(); Assert.False(c.IsHandleCreated); w.Until(() => a && b, "posts");
+            }
+            var gone = new Panel(); bool late = false; gone.Post(() => late = true); gone.Dispose(); Application.DoEvents(); Assert.False(late);
+        });
+
+        static T Find<T>(Control r, string name) where T : Control => r.Controls.Find(name, true).OfType<T>().First();
+
+        [Fact]
+        public void HeaderNumbersFollowTheDocumentOrTheSelection()
+        {
+            using (var d = PdfEngine.CreateBlank(new SizeF(595, 842)))
+            {
+                for (int i = 1; i < 5; i++) d.Pages.InsertBlank(i, new SizeF(595, 842));
+                string[] Run(int[] pages, bool byPlace, int first)
+                {
+                    PageMarkDialogs.AddNumbered(d, "x", pages, new HeaderFooterOptions { HeaderLeft = "Page {page} of {pages}", FontSize = 10, Margin = 28 }, byPlace, first); var r = pages.Select(p => d.Text.GetText(p).Trim()).ToArray(); d.Undo(); Assert.Equal("", d.Text.GetText(pages[0]).Trim()); return r;
+                }
+                Assert.Equal(new[] { "Page 2 of 5", "Page 3 of 5", "Page 5 of 5" }, Run(new[] { 1, 2, 4 }, true, 1));
+                Assert.Equal(new[] { "Page 1 of 3", "Page 2 of 3", "Page 3 of 3" }, Run(new[] { 1, 2, 4 }, false, 1));
+                Assert.Equal(new[] { "Page 12 of 15" }, Run(new[] { 1 }, true, 11));
+            }
+        }
+
+        [Fact]
+        public void SavingWithUnappliedMarksAsksAndCanBeCancelled() => Window.Run("simple_text.pdf", w =>
+        {
+            var file = Path.Combine(Path.GetTempPath(), "marks-" + Guid.NewGuid().ToString("N") + ".pdf"); File.Copy(Window.Corpus("simple_text.pdf"), file);
+            try
+            {
+                w.Form.OpenFile(file); w.Settle(); var doc = w.Form.Tab.Document; long size = new FileInfo(file).Length; int asked = 0; bool answer = false; w.Form.Answer = (t, x) => { asked++; Assert.Contains("still in the document", x); return answer; };
+                doc.Annotations.Add(new PdfAnnotation { Kind = AnnotationKind.Redaction, Page = 0, Bounds = new RectangleF(50, 50, 200, 30), Quads = new[] { new RectangleF(50, 50, 200, 30) } });
+                Assert.False(w.Form.SaveTab(w.Form.Tab, false)); Assert.Equal(size, new FileInfo(file).Length); Assert.Equal(1, asked);
+                answer = true; Assert.True(w.Form.SaveTab(w.Form.Tab, false)); Assert.Equal(2, asked);
+                doc.Content.AddText(0, new RectangleF(50, 700, 200, 30), "x", "Helvetica", 12, Color.Black); Assert.True(w.Form.SaveTab(w.Form.Tab, false)); Assert.Equal(2, asked); // same marks: not asked again
+                w.Form.CloseTab(w.Form.Tab);
+            }
+            finally { File.Delete(file); }
+        });
+
+        [Fact] public void AuthorIsNeutralUntilTheUserChooses() { var s = new FileSettings(); s.Set("author", null); Assert.Equal("Reviewer", s.UserName); }
     }
 }

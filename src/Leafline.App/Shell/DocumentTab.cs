@@ -13,7 +13,7 @@ namespace Leafline.App
     {
         public readonly IPdfDocument Document; public readonly PdfViewerControl View; public readonly NavigationHost Nav; public readonly FindBar Find;
         readonly MainForm shell; readonly string title; Panel banner;
-        public string RecoveryFile; public DateTime FileTime; public bool SignatureAccepted;
+        public string RecoveryFile; public DateTime FileTime; public bool SignatureAccepted; public int MarksAccepted;
 
         public DocumentTab(MainForm owner, IPdfDocument doc, string name)
         {

@@ -120,7 +120,7 @@ namespace Leafline.App.Tools
         }
         public static void Extract(IAppHost h, int[] sel, IWin32Window owner)
         {
-            var doc = h.Document; bool canDelete = (doc.Permissions & PdfPermissions.Assemble) != 0; using (var d = new FormDialog(h, "Extract pages", "Extract"))
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Extracting pages")) return; bool canDelete = (doc.Permissions & PdfPermissions.Assemble) != 0; using (var d = new FormDialog(h, "Extract pages", "Extract"))
             {
                 var pages = d.Pages(doc, h.View, Range(doc, sel)); var each = d.Tick("Save each page as its own file", false); var del = d.Tick("Delete the pages from this document afterwards", false); del.Enabled = canDelete; var open = d.Tick("Open the new file", true); d.Edited += () => open.Enabled = !each.Checked;
                 d.Check(() => del.Checked && pages.GetSet().Length >= doc.PageCount ? "At least one page must stay in the document. Do not delete all pages." : null); if (!d.Run(owner)) return; var p = pages.Get(); var name = Kit.BaseName(doc);
@@ -139,7 +139,7 @@ namespace Leafline.App.Tools
         }
         public static void Split(IAppHost h, int[] sel, IWin32Window owner)
         {
-            var doc = h.Document; using (var d = new FormDialog(h, "Split document", "Split"))
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Splitting")) return; using (var d = new FormDialog(h, "Split document", "Split"))
             {
                 var mode = d.Choice("Split by", new[] { "Number of pages", "File size", "Top-level bookmarks", "Page ranges" }); var n = d.Number("Pages per file", 1, 1, Math.Max(1, doc.PageCount)); var mb = d.Number("Largest file (MB)", 5, 0.05, 2000, 2); var ranges = d.Field("Ranges (one file each)", "1-" + Math.Max(1, doc.PageCount / 2) + "; " + Math.Min(doc.PageCount, doc.PageCount / 2 + 1) + "-");
                 var dir = d.FileField("Folder", null, doc.FilePath == null ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) : Path.GetDirectoryName(doc.FilePath), PathKind.Folder); var name = d.Field("File name starts with", Kit.BaseName(doc)); d.Edited += () => { n.Enabled = mode.SelectedIndex == 0; mb.Enabled = mode.SelectedIndex == 1; ranges.Enabled = mode.SelectedIndex == 3; };

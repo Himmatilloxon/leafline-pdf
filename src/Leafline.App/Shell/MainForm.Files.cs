@@ -94,9 +94,8 @@ namespace Leafline.App
         // ---------- save ----------
         internal bool SaveTab(DocumentTab t, bool ask)
         {
-            t.View.CommitEditor(); var doc = t.Document; string path = doc.FilePath;
+            t.View.CommitEditor(); var doc = t.Document; string path = doc.FilePath; int seen = t.MarksAccepted; if (!Tools.RedactOps.ConfirmMarks(this, doc, "Saving", ref seen) || doc.IsModified && !ConfirmSignatureChange(t)) return false; t.MarksAccepted = seen;
             if (ask || path == null || IsTemporary(path) || IsReadOnly(path)) { path = AskSavePath(t, path == null || IsTemporary(path) ? t.FileName : path, "Save as"); if (path == null) return false; }
-            else if (doc.HasSignatures && doc.IsModified && !t.SignatureAccepted && MessageBox.Show(this, "Saving will make the digital signature in this file invalid. Save anyway?", "Signed document", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return false;
             if (!ask && !File.Exists(path) && !Directory.Exists(Path.GetDirectoryName(path))) { ShowError("The folder no longer exists. Choose another place."); return SaveTab(t, true); }
             try
             {
@@ -118,7 +117,7 @@ namespace Leafline.App
         }
         void SaveCopy()
         {
-            Tab.View.CommitEditor(); var doc = Tab.Document; var name = Path.GetFileNameWithoutExtension(Tab.FileName) + " (copy).pdf"; var path = AskSavePath(null, doc.FilePath == null ? name : Path.Combine(Path.GetDirectoryName(doc.FilePath), name), "Save a copy"); if (path == null) return;
+            Tab.View.CommitEditor(); var doc = Tab.Document; if (!Tools.RedactOps.ConfirmMarks(this, doc, "Saving a copy")) return; var name = Path.GetFileNameWithoutExtension(Tab.FileName) + " (copy).pdf"; var path = AskSavePath(null, doc.FilePath == null ? name : Path.Combine(Path.GetDirectoryName(doc.FilePath), name), "Save a copy"); if (path == null) return;
             if (RunWithProgress("Saving a copy", (p, ct) => doc.SaveCopy(path, null, p, ct))) SetStatus("Copy saved to " + path);
         }
         void Revert()

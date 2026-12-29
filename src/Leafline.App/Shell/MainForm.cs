@@ -29,7 +29,7 @@ namespace Leafline.App
 
         public MainForm(FileSettings settings, bool hidden)
         {
-            Preferences = settings; offscreen = hidden; Text = "Leafline PDF"; Name = "LeaflineMain"; Icon = Icons.App; Font = SystemFonts.MessageBoxFont; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true;
+            Ui.SetDispatcher(this); Preferences = settings; offscreen = hidden; Text = "Leafline PDF"; Name = "LeaflineMain"; Icon = Icons.App; Font = SystemFonts.MessageBoxFont; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true;
             StartPosition = FormStartPosition.Manual; SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
             SuspendLayout(); SetCacheLimit(); BuildCommands();
             body.Dock = DockStyle.Fill; body.Name = "Body"; right.Dock = DockStyle.Right; right.Visible = false; right.Name = "ToolsPane"; rightSplitter.Dock = DockStyle.Right; rightSplitter.Visible = false; rightSplitter.TabStop = false; rightSplitter.AccessibleName = "Tools pane splitter";
@@ -183,11 +183,25 @@ namespace Leafline.App
             if (!allowed.Contains(site)) using (var d = new LinkDialog(u.AbsoluteUri, site)) { if (d.ShowDialog(this) != DialogResult.OK) return; if (d.Remember) Preferences.SetList("sites.allow", allowed.Concat(new[] { site })); }
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose(); } catch (Exception e) { ShowError("The link could not be opened: " + e.Message); }
         }
-        /// <summary>Asks once per document before the first change that breaks a digital signature.</summary>
-        internal bool ConfirmSignatureChange()
+        /// <summary>Tests answer questions here: title, text, result.</summary>
+        internal Func<string, string, bool> Answer;
+        /// <summary>OK or Cancel; Cancel is the default button. Off screen the answer is yes, because nobody can press a button.</summary>
+        internal bool Ask(string title, string text, IWin32Window owner = null)
         {
-            var t = Tab; if (t == null || t.SignatureAccepted || !t.Document.HasSignatures) return true;
-            return t.SignatureAccepted = MessageBox.Show(this, "This document is digitally signed. Changing and saving it makes the signature invalid.\n\nTo keep the signed original, save your changes under a new name. Continue?", "Signed document", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+            if (Answer != null) return Answer(title, text); if (offscreen) { Program.Log(title + ": " + text); return true; }
+            return MessageBox.Show(owner ?? this, text, title, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+        }
+        internal void Tell(string title, string text, IWin32Window owner = null)
+        {
+            if (Answer != null) { Answer(title, text); return; } if (offscreen) { Program.Log(title + ": " + text); return; }
+            MessageBox.Show(owner ?? this, text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        /// <summary>Says once per document what changing a signed document means. Ordinary saves add the changes behind the signed content.</summary>
+        internal bool ConfirmSignatureChange() => ConfirmSignatureChange(Tab);
+        bool ConfirmSignatureChange(DocumentTab t)
+        {
+            if (t == null || t.SignatureAccepted || !t.Document.HasSignatures) return true;
+            return t.SignatureAccepted = Ask("Signed document", "This document is digitally signed. Your changes are saved after the signed content, so the version that was signed can still be verified. Readers will show that the document was changed after signing, and may not accept changes that the signer did not allow.\n\nContinue?");
         }
 
         // ---------- drag and drop, handoff ----------

@@ -39,7 +39,7 @@ namespace Leafline.App
             yield return Cmd("file.closeall", "Close A&ll", "File", 291, () => { foreach (var t in tabs.Tabs.ToArray()) if (!CloseTab(t)) return; });
             yield return Cmd("file.folder", "Open Containing &Folder", "File", 292, () => ShowInFolder(Document.FilePath), icon: "folder", enabled: () => Document.FilePath != null);
             yield return Cmd("file.properties", "Propert&ies…", "File", 700, () => { V.CommitEditor(); using (var d = new PropertiesDialog(this, Document)) d.ShowDialog(this); }, C | Keys.D, "properties");
-            yield return Cmd("file.print", "&Print…", "File", 701, () => { V.CommitEditor(); using (var d = new PrintDialogEx(this, Tab)) d.ShowDialog(this); }, C | Keys.P, "print", needs: PdfPermissions.Print);
+            yield return Cmd("file.print", "&Print…", "File", 701, () => { V.CommitEditor(); if (!Tools.RedactOps.ConfirmMarks(this, Document, "Printing")) return; using (var d = new PrintDialogEx(this, Tab)) d.ShowDialog(this); }, C | Keys.P, "print", needs: PdfPermissions.Print);
             yield return Cmd("file.exit", "E&xit", "File", 990, Close, C | Keys.Q, doc: false);
 
             yield return Cmd("edit.undo", "&Undo", "Edit", 100, () => { V.CommitEditor(); Document.Undo(); }, C | Keys.Z, "undo", enabled: () => Document.CanUndo);

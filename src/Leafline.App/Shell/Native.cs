@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -44,10 +45,26 @@ namespace Leafline.App
     internal static class Ui
     {
         public static int Px(this Control c, int v) => (int)Math.Round(v * c.DeviceDpi / 96.0);
-        /// <summary>Runs on the UI thread; silently dropped when the control is gone.</summary>
+        static readonly object gate = new object(); static readonly List<Action> early = new List<Action>(); static Control window;
+        /// <summary>The main window carries messages for controls that have no window handle yet (a pane that was only just created).</summary>
+        internal static void SetDispatcher(Control main)
+        {
+            lock (gate) { window = main; early.Clear(); }
+            main.HandleCreated += (s, e) => { Action[] all; lock (gate) { if (window != main) return; all = early.ToArray(); early.Clear(); } foreach (var a in all) main.BeginInvoke(a); };
+            main.Disposed += (s, e) => { lock (gate) if (window == main) { window = null; early.Clear(); } };
+        }
+        /// <summary>Runs on the UI thread, later. Dropped only when the control is gone; a control without a handle still gets the call.</summary>
         public static void Post(this Control c, Action a)
         {
-            try { if (c.IsHandleCreated && !c.IsDisposed) c.BeginInvoke(a); } catch (InvalidOperationException) { }
+            if (c == null || c.IsDisposed) return;
+            try { if (c.IsHandleCreated) { c.BeginInvoke(a); return; } } catch (InvalidOperationException) { if (c.IsDisposed) return; }
+            Action guarded = () => { if (!c.IsDisposed) a(); };
+            lock (gate)
+            {
+                if (window == null || window.IsDisposed) return;
+                if (!window.IsHandleCreated) { early.Add(guarded); return; }
+                try { window.BeginInvoke(guarded); } catch (InvalidOperationException) { }
+            }
         }
         public static string KeyText(Keys k)
         {
