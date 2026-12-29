@@ -43,7 +43,7 @@ namespace Leafline.App.Dialogs
         {
             switch (k)
             {
-                case Keys.Delete: Do(Delete); return true; case Keys.Control | Keys.Z: Do(s => { if (_doc.CanUndo) _doc.Undo(); }); return true; case Keys.Control | Keys.Y: case Keys.Control | Keys.Shift | Keys.Z: Do(s => { if (_doc.CanRedo) _doc.Redo(); }); return true; case Keys.Control | Keys.A: _grid.SelectAll(); return true;
+                case Keys.Delete: Do(Delete); return true; case Keys.Control | Keys.Z: Do(s => { if (_doc.CanUndo) _doc.Undo(); }); return true; case Keys.Control | Keys.Shift | Keys.Z: Do(s => { if (_doc.CanRedo) _doc.Redo(); }); return true; case Keys.Control | Keys.A: _grid.SelectAll(); return true;
             }
             return base.ProcessCmdKey(ref msg, k);
         }

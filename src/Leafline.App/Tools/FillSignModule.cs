@@ -12,7 +12,7 @@ namespace Leafline.App.Tools
 {
     public sealed class FillSignModule : IFeatureModule
     {
-        private const string M = "Tools/Fill & Sign", F = "Tools/Form"; private const PdfPermissions P = PdfPermissions.FillForms;
+        private const string M = "Sign", F = "Sign/Form"; private const PdfPermissions P = PdfPermissions.FillForms;
         public IEnumerable<AppCommand> GetCommands()
         {
             yield return CommentModule.Tool("sign.text", "Add &Text", M, 100, "addtext", h => new TextTool(TextTool.Mode.Typed), P, "sign");
