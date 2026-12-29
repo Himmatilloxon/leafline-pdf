@@ -138,7 +138,7 @@ namespace Leafline.App.Tests
         [Fact]
         public void RussianLinesKeepTheirLatinWords()
         {
-            if (!Has("ru") || !Has("en")) return; var t = new[] { "Скачайте программу Leafline для Windows", "Сумма", "Invoice number 40817 of March", "Счёт отправлен в office сегодня утром" };
+            if (!Has("ru") || !Has("en")) return; var t = new[] { "Скачайте программу Leafline для Windows", "Сумма", "Invoice number 40817 of March", "Счёт отправлен в office сегодня утром", "Ответ на вопрос", "Она тут", "Мама", "Всего 25 тонн", "The manager Иван Щукин" };
             using (var d = Scan(t, "Arial", pt: 14, noise: 4)) { var got = Bg(() => ScanText.Read(d, 0, Langs, default)).Select(x => x.Text).ToList(); foreach (var l in got) Console.WriteLine(" | " + l); Assert.Equal(t.Select(x => x.Replace('ё', 'е')), got.Select(x => x.Replace('ё', 'е'))); }
         }
 
@@ -160,7 +160,8 @@ namespace Leafline.App.Tests
             if (!Has("en")) return;
             using (var d = Scan(Letter, "Arial"))
             {
-                var r = Bg(() => { var x = ScanText.Lines(d, 0, Langs, default, out int skipped); Assert.Equal(0, skipped); return x; }); Assert.Equal(4, r.Count); d.Content.ReplaceScannedText(0, r); Dump(d, "all-1"); var t = d.Text.GetText(0); foreach (var l in Letter) Assert.Contains(l, t);
+                Assert.Equal(Letter, Bg(() => ScanText.Lines(d, 0, Langs.Where(x => x.StartsWith("en")).ToList(), default, out _)).Select(x => x.Text));
+                var r = Bg(() => { var x = ScanText.Lines(d, 0, Langs, default, out int skipped); Assert.Equal(0, skipped); return x; }); Assert.Equal(4, r.Count); d.Content.ReplaceScannedText(0, r); Assert.Equal(Letter, r.Select(x => x.Text)); Dump(d, "all-1"); var t = d.Text.GetText(0); foreach (var l in Letter) Assert.Contains(l, t);
                 Assert.Empty(ScanText.Lines(d, 0, Langs, default, out _)); d.Undo(); Assert.Equal("", (d.Text.GetText(0) ?? "").Trim());
             }
         }
