@@ -8,7 +8,7 @@ using Leafline.Core;
 namespace Leafline.App.Tools
 {
     /// <summary>Text editor placed over the page, with a small font bar. Commits when focus leaves it or on Ctrl+Enter; Esc cancels.</summary>
-    internal sealed class InPlaceEditor : UserControl
+    internal sealed class InPlaceEditor : UserControl, IMessageFilter
     {
         private static InPlaceEditor _active;
         private readonly IDocumentView _view; private readonly int _page; private RectangleF _box; private readonly bool _grow;
@@ -42,7 +42,7 @@ namespace Leafline.App.Tools
         public static void Open(IDocumentView view, int page, RectangleF box, string text, ToolStyle style, bool grow, bool fontBar, Action<string, RectangleF, ToolStyle> commit, Action closed = null)
         {
             CommitActive();
-            _active = new InPlaceEditor(view, page, box, text, style, grow, fontBar, commit, closed);
+            _active = new InPlaceEditor(view, page, box, text, style, grow, fontBar, commit, closed); Application.AddMessageFilter(_active);
             view.Canvas.Controls.Add(_active);
             _active.BringToFront(); _active.LayoutBox(); _active._text.Focus(); _active._text.SelectionStart = _active._text.TextLength;
         }
@@ -126,10 +126,18 @@ namespace Leafline.App.Tools
             return code < Keys.F1 || code > Keys.F24;
         }
 
+        /// <summary>A click on a toolbar, tab or menu does not move the focus, so it would not finish the text. Clicks on the page are left to the tool.</summary>
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != 0x201 && m.Msg != 0xA1 || _done || IsDisposed) return false; // left button down, also on the window frame
+            var c = FromChildHandle(m.HWnd); if (c != null && c.FindForm() == FindForm() && c != _view.Canvas && !Contains(c) && c != this) Finish(true);
+            return false;
+        }
+
         private void Finish(bool commit)
         {
             if (_done) return;
-            _done = true; _timer.Stop(); _timer.Dispose();
+            _done = true; _timer.Stop(); _timer.Dispose(); Application.RemoveMessageFilter(this);
             if (_active == this) _active = null;
             string text = _text.Text.Replace("\r\n", "\n"); var box = _box;
             // Text boxes keep the drawn width and grow downwards; typed text gets the measured size.
@@ -139,7 +147,7 @@ namespace Leafline.App.Tools
             if (focus && parent != null && !parent.IsDisposed) parent.Focus();
             try { if (commit) _commit(text, box, _style); } finally { _closed?.Invoke(); Dispose(); }
         }
-        protected override void Dispose(bool disposing) { if (disposing) { _timer.Dispose(); if (_active == this) _active = null; } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { _timer.Dispose(); Application.RemoveMessageFilter(this); if (_active == this) _active = null; } base.Dispose(disposing); }
     }
 
     /// <summary>Small modeless window for the text of one comment.</summary>

@@ -17,7 +17,7 @@ namespace Leafline.App.Tools
         public static bool Keep(IAppHost h) => h.Settings.Get("tool.keep", "0") == "1";
 
         public virtual void Activate(IAppHost host, IDocumentView view) { Host = host; View = view; if (Hint != null) host.SetStatus(Hint); }
-        public virtual void Deactivate() { Dragging = false; if (Hint != null) Host.SetStatus(""); InvalidateAll(); }
+        public virtual void Deactivate() { Dragging = false; InPlaceEditor.CommitActive(); if (Hint != null) Host.SetStatus(""); InvalidateAll(); }
         protected void Repaint() { if (Page >= 0) View.InvalidatePage(Page); }
         protected void InvalidateAll() { if (Page >= 0 && !View.Canvas.IsDisposed) View.InvalidatePage(Page); }
         /// <summary>Tolerance in points for a number of screen pixels.</summary>
