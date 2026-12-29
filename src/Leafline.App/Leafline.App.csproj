@@ -4,6 +4,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>Leafline.App</RootNamespace>
     <AssemblyName>LeaflinePDF</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="app.ico" LogicalName="app.ico" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\Leafline.Core\Leafline.Core.csproj" /></ItemGroup>
 </Project>
