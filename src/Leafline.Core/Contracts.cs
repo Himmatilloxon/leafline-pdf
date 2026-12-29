@@ -71,6 +71,8 @@ namespace Leafline.Core
         IPdfOutline Outline { get; }
         IPdfAttachments Attachments { get; }
 
+        /// <summary>How the author wants the file to open. Scripts and other actions are never reported.</summary>
+        PdfInitialView GetInitialView();
         PdfMetadata GetMetadata();
         void SetMetadata(PdfMetadata metadata);
         IReadOnlyList<PdfLayer> GetLayers();
@@ -119,6 +121,18 @@ namespace Leafline.Core
         public PdfPermissions Permissions { get; set; } = PdfPermissions.All;
         /// <summary>AES-256 when true, AES-128 otherwise.</summary>
         public bool Aes256 { get; set; } = true;
+    }
+    public enum PdfFit { None, Page, Width, Height, Visible }
+    public sealed class PdfInitialView
+    {
+        /// <summary>UseNone, UseOutlines, UseThumbs, UseOC, UseAttachments or FullScreen; null when the file does not say.</summary>
+        public string PageMode;
+        /// <summary>SinglePage, OneColumn, TwoColumnLeft, TwoColumnRight, TwoPageLeft or TwoPageRight; null when the file does not say.</summary>
+        public string PageLayout;
+        /// <summary>-1 when the file does not say.</summary>
+        public int Page = -1; public PointF? Point;
+        /// <summary>Zoom is 1 for 100 %, 0 when the file does not say.</summary>
+        public PdfFit Fit; public float Zoom;
     }
     public sealed class PdfMetadata
     {

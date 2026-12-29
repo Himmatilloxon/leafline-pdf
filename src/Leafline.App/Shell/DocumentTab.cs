@@ -96,14 +96,14 @@ namespace Leafline.App
         }
         /// <summary>null = show or hide the pane used last.</summary>
         public void Toggle(string id = null) { if (id == null) Show(Open != "" ? "" : last); else Show(Open == id ? "" : id); }
-        public void Show(string id)
+        public void Show(string id, bool remember = true)
         {
             if (id == Open) { if (id != "") panes[id].Focus(); return; }
             tab.SuspendLayout(); if (Open != "") panes[Open].Visible = false;
             Open = id;
             if (id != "")
             {
-                last = id; shell.Preferences.Set("pane.last", id);
+                last = id; if (remember) shell.Preferences.Set("pane.last", id);
                 if (!Content.Visible) Content.Width = Math.Max(tab.Px(140), Math.Min(tab.Px(500), tab.Px(shell.Preferences.Int("pane.width", 220))));
                 if (!panes.TryGetValue(id, out var c)) { panes[id] = c = Create(id); c.Dock = DockStyle.Fill; Content.Controls.Add(c); c.BringToFront(); Theme.Apply(c); }
                 c.Visible = true; header.Text = All.First(p => p.Id == id).Title;

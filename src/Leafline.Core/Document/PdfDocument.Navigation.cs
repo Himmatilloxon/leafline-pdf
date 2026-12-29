@@ -94,6 +94,25 @@ namespace Leafline.Core
             point = g.ToPagePoint(x ?? g.Visible.X0, y ?? g.Visible.Y1);
         }
 
+        public PdfInitialView GetInitialView() => Read(() =>
+        {
+            var v = new PdfInitialView { PageMode = Cos.Name(Cos.Catalog, "PageMode"), PageLayout = Cos.Name(Cos.Catalog, "PageLayout") };
+            var dest = Cos.Get(Cos.Catalog, "OpenAction");
+            if (dest is CosDict a) dest = Cos.Name(a, "S") == "GoTo" ? Cos.Get(a, "D") : null; // everything else is ignored
+            ReadDestination(dest, out v.Page, out v.Point); if (v.Page < 0) return v;
+            for (int i = 0; i < 5 && !(dest is CosArray); i++) dest = dest is CosDict d ? Cos.Get(d, "D") : dest is CosName n ? Cos.Resolve(NamedDestination(n.Value)) : dest is CosString s ? Cos.Resolve(NamedDestination(CosText.Latin1.GetString(s.Bytes))) : null;
+            if (!(dest is CosArray arr) || arr.Count < 2) return v;
+            switch ((Cos.Resolve(arr[1]) as CosName)?.Value)
+            {
+                case "Fit": case "FitB": v.Fit = PdfFit.Page; break;
+                case "FitH": v.Fit = PdfFit.Width; break;
+                case "FitBH": v.Fit = PdfFit.Visible; break;
+                case "FitV": case "FitBV": v.Fit = PdfFit.Height; break;
+                case "XYZ": if (arr.Count > 4 && Cos.Resolve(arr[4]) is object z && (z is long || z is double)) v.Zoom = (float)Math.Max(0, Math.Min(64, CosDocument.ToNum(z))); break;
+            }
+            return v;
+        });
+
         /// <summary>Destination array for a page-space point.</summary>
         internal CosArray MakeDestination(int page, PointF? point)
         {

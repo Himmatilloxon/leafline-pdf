@@ -14,9 +14,9 @@ namespace Leafline.App
     /// <summary>Page view: arrangement, zoom, scrolling and history. Other parts: Rendering, Input, Selection, Forms.</summary>
     public sealed partial class PdfViewerControl : Control, IDocumentView
     {
-        public const float MinZoom = 0.1f, MaxZoom = 64f;
-        internal static readonly float[] Presets = { 0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 4f, 8f, 16f, 24f, 32f, 64f };
-        static readonly float[] steps = { 0.1f, 0.125f, 0.25f, 0.333f, 0.5f, 0.667f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f, 6f, 8f, 12f, 16f, 24f, 32f, 48f, 64f };
+        public const float MinZoom = 0.01f, MaxZoom = 64f;
+        internal static readonly float[] Presets = { 0.01f, 0.05f, 0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 4f, 8f, 16f, 24f, 32f, 64f };
+        static readonly float[] steps = { 0.01f, 0.02f, 0.05f, 0.1f, 0.125f, 0.25f, 0.333f, 0.5f, 0.667f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f, 6f, 8f, 12f, 16f, 24f, 32f, 48f, 64f };
 
         sealed class CanvasControl : Control
         {
@@ -471,17 +471,34 @@ namespace Leafline.App
             var s = Snapshot();
             return string.Join(",", new[] { s.Page, s.X, s.Y, s.Zoom, (int)s.Mode, (int)arrangement, cover ? 1 : 0, rotation }.Select(v => v.ToString("0.###", CultureInfo.InvariantCulture)));
         }
-        internal void LoadState(string text)
+        /// <param name="turned">also the view rotation, which belongs to the session and not to the file</param>
+        internal void LoadState(string text, bool turned = true)
         {
             var v = (text ?? "").Split(',').Select(p => double.TryParse(p, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : double.NaN).ToArray();
             if (v.Length != 8 || v.Any(double.IsNaN) || sizes.Length == 0) return;
-            arrangement = (PageArrangement)Math.Max(0, Math.Min(3, (int)v[5])); cover = v[6] == 1; rotation = ((int)v[7] / 90 & 3) * 90; Arrange();
+            arrangement = (PageArrangement)Math.Max(0, Math.Min(3, (int)v[5])); cover = v[6] == 1; int was = ((int)v[7] / 90 & 3) * 90; rotation = turned ? was : 0; Arrange(); if (was != rotation) v[1] = v[2] = -EdgeGap / Px1; // the position belongs to the turned page
             Restore(new ViewState { Page = (int)v[0], X = v[1], Y = v[2], Zoom = (float)v[3], Mode = (ZoomMode)Math.Max(0, Math.Min(4, (int)v[4])) });
         }
         internal void SetInitial(PageArrangement a, bool withCover, ZoomMode mode, float z)
         {
             arrangement = a; cover = withCover; zoomMode = mode; zoom = z; if (sizes.Length == 0) return;
             Arrange(); ApplyFit(); ScrollTo(0, PointF.Empty); Scrolled(false);
+        }
+
+        /// <summary>The view the author asked for. Anything not given keeps the user's settings.</summary>
+        internal void SetInitial(PdfInitialView v)
+        {
+            if (sizes.Length == 0) return;
+            switch (v.PageLayout)
+            {
+                case "SinglePage": arrangement = PageArrangement.Single; break;
+                case "OneColumn": arrangement = PageArrangement.Continuous; break;
+                case "TwoColumnLeft": case "TwoColumnRight": arrangement = PageArrangement.TwoUpContinuous; cover = v.PageLayout == "TwoColumnRight"; break;
+                case "TwoPageLeft": case "TwoPageRight": arrangement = PageArrangement.TwoUp; cover = v.PageLayout == "TwoPageRight"; break;
+            }
+            Arrange(); int page = v.Page >= 0 && v.Page < sizes.Length ? v.Page : 0; current = page;
+            switch (v.Fit) { case PdfFit.Page: zoomMode = ZoomMode.FitPage; break; case PdfFit.Width: zoomMode = ZoomMode.FitWidth; break; case PdfFit.Height: zoomMode = ZoomMode.FitHeight; break; case PdfFit.Visible: zoomMode = ZoomMode.FitVisible; break; default: if (v.Zoom > 0) { zoomMode = ZoomMode.Custom; zoom = Clamp(v.Zoom); } break; }
+            ApplyFit(); ScrollTo(page, v.Point ?? PointF.Empty); Scrolled(false);
         }
 
         // ---------- presentation ----------

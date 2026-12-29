@@ -34,7 +34,7 @@ namespace Leafline.App.Tests
         public void Zoom_steps_limits_and_anchor() => Window.Run("simple_text.pdf", w =>
         {
             w.View.SetZoom(1.1f); w.View.ZoomStep(1); Assert.Equal(1.25f, w.View.Zoom, 3); w.View.SetZoom(1.1f); w.View.ZoomStep(-1); Assert.Equal(1f, w.View.Zoom, 3); w.View.SetZoom(.462f); w.View.ZoomStep(1); w.View.ZoomStep(1); Assert.Equal(.667f, w.View.Zoom, 3);
-            w.View.SetZoom(90f); Assert.Equal(64f, w.View.Zoom); w.View.SetZoom(.001f); Assert.Equal(.1f, w.View.Zoom);
+            w.View.SetZoom(90f); Assert.Equal(64f, w.View.Zoom); w.View.SetZoom(.001f); Assert.Equal(.01f, w.View.Zoom);
             w.View.SetZoom(1f); w.View.GoTo(2); var anchor = new Point(300, 250); var before = w.View.HitTest(anchor); w.View.SetZoom(2.3f, anchor); var after = w.View.PageToClient(before.Page, new RectangleF(before.Point, SizeF.Empty));
             Assert.InRange(after.X, anchor.X - 2, anchor.X + 2); Assert.InRange(after.Y, anchor.Y - 2, anchor.Y + 2);
         });
@@ -110,6 +110,30 @@ namespace Leafline.App.Tests
         public void Reopened_file_returns_to_its_last_view() => Window.Run("simple_text.pdf", w =>
         {
             w.View.GoTo(3); w.View.SetZoom(1.5f); var state = w.View.SaveState(); w.Form.CloseTab(w.Form.Tab); w.Form.OpenFile(Window.Corpus("simple_text.pdf")); Assert.Equal(state, w.View.SaveState());
+        });
+        [Fact]
+        public void View_rotation_is_not_remembered() => Window.Run("simple_text.pdf", w =>
+        {
+            w.View.GoTo(2); w.View.ViewRotation = 90; w.Form.CloseTab(w.Form.Tab); w.Form.OpenFile(Window.Corpus("simple_text.pdf")); Assert.Equal(0, w.View.ViewRotation); Assert.Equal(2, w.View.CurrentPage); w.Settle();
+        });
+        [Theory]
+        [InlineData("/PageMode /UseOutlines /PageLayout /TwoColumnRight /OpenAction [3 /XYZ null null 1.5]", "bookmarks", PageArrangement.TwoUpContinuous, true, 3, ZoomMode.Custom, 1.5f)]
+        [InlineData("/PageLayout /SinglePage /OpenAction << /S /GoTo /D [1 /Fit] >>", "", PageArrangement.Single, false, 1, ZoomMode.FitPage, 0f)]
+        [InlineData("/PageMode /UseThumbs /OpenAction << /S /JavaScript /JS (app.alert\\(1\\)) >>", "pages", PageArrangement.Continuous, false, 0, ZoomMode.FitWidth, 0f)]
+        [InlineData("/PageLayout 7 /PageMode (x) /OpenAction [99 /Fit]", "", PageArrangement.Continuous, false, 0, ZoomMode.FitWidth, 0f)]
+        public void Files_open_the_way_they_ask(string catalog, string pane, PageArrangement arrangement, bool cover, int page, ZoomMode mode, float zoom) => Window.Run(null, w =>
+        {
+            // an incremental update that replaces the catalogue
+            var enc = System.Text.Encoding.GetEncoding(28591); var pdf = enc.GetString(File.ReadAllBytes(Window.Corpus("simple_text.pdf"))); var root = System.Text.RegularExpressions.Regex.Match(pdf, @"/Root\s+(\d+)\s+0\s+R").Groups[1].Value; var body = System.Text.RegularExpressions.Regex.Match(pdf, @"(?s)(?<!\d)" + root + @"\s+0\s+obj\s*<<(.*?)>>\s*endobj").Groups[1].Value; Assert.NotEqual("", body);
+            var size = System.Text.RegularExpressions.Regex.Match(pdf, @"/Size\s+(\d+)").Groups[1].Value; var prev = System.Text.RegularExpressions.Regex.Match(pdf, @"startxref\s+(\d+)", System.Text.RegularExpressions.RegexOptions.RightToLeft).Groups[1].Value; int at = pdf.Length + 1; var add = "\n" + root + " 0 obj\n<<" + body + catalog + ">>\nendobj\n"; int x = pdf.Length + add.Length;
+            add += "xref\n" + root + " 1\n" + at.ToString("0000000000") + " 00000 n \ntrailer\n<< /Size " + size + " /Root " + root + " 0 R /Prev " + prev + " >>\nstartxref\n" + x + "\n%%EOF\n";
+            var path = Path.Combine(Path.GetTempPath(), "leafline-" + Guid.NewGuid().ToString("N") + ".pdf"); File.WriteAllBytes(path, enc.GetBytes(pdf + add));
+            try
+            {
+                w.Form.OpenFile(path); Assert.Equal(pane, w.Form.Tab.Nav.Open); Assert.Equal(arrangement, w.View.Arrangement); Assert.Equal(cover, w.View.Cover); Assert.Equal(page, w.View.CurrentPage); Assert.Equal(mode, w.View.ZoomMode); if (zoom > 0) Assert.Equal(zoom, w.View.Zoom);
+                w.View.GoTo(4); w.View.SetZoom(1f); w.Form.CloseTab(w.Form.Tab); w.Form.OpenFile(path); Assert.Equal(4, w.View.CurrentPage); // what the user left behind wins
+            }
+            finally { w.Form.CloseTab(w.Form.Tab); File.Delete(path); }
         });
         [Fact]
         public void Full_state_survives_presentation() => Window.Run("simple_text.pdf", w =>

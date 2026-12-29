@@ -37,7 +37,15 @@ namespace Leafline.App
             int i = tabs.Tabs.FindIndex(t => string.Equals(t.Document.FilePath, path, StringComparison.OrdinalIgnoreCase)); if (i >= 0) { Activate(i); return true; }
             var doc = Read(path); if (doc == null) return false;
             Preferences.AddRecent(path); var tab = AddTab(doc, Path.GetFileName(path));
-            tab.View.LoadState(state ?? (Preferences.Flag("restoreView", true) ? Preferences.LastView(path) : null)); Announce(tab); return true;
+            var last = state == null && Preferences.Flag("restoreView", true) ? Preferences.LastView(path) : null;
+            if (state != null) tab.View.LoadState(state); else if (!string.IsNullOrEmpty(last)) tab.View.LoadState(last, false); else InitialView(tab);
+            Announce(tab); return true;
+        }
+        void InitialView(DocumentTab t)
+        {
+            PdfInitialView v; try { v = t.Document.GetInitialView(); } catch (Exception e) { Debug.WriteLine(e); return; }
+            t.View.SetInitial(v); if (readMode || fullScreen) return;
+            switch (v.PageMode) { case "UseOutlines": t.Nav.Show("bookmarks", false); break; case "UseThumbs": t.Nav.Show("pages", false); break; case "UseOC": t.Nav.Show("layers", false); break; case "UseAttachments": t.Nav.Show("attachments", false); break; case "UseNone": t.Nav.Show(""); break; }
         }
         IPdfDocument Read(string path)
         {
