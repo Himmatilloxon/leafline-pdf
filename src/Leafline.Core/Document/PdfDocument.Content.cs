@@ -67,7 +67,7 @@ namespace Leafline.Core
             protected override List<ContentOp> OnText(TextOp t, Level l)
             {
                 if (Text == null || !Targets.Contains(t.Seq)) return null;
-                return Text(t, (n, r) => { Doc.OwnCategory(l.Own(), "Font")[n] = r; l.Used.Add("Font/" + n); return n; }, t.Seq == First);
+                return Text(t, (n, r) => { Doc.OwnCategory(l.Own(), "Font")[n] = r; return n; }, t.Seq == First);
             }
             protected override List<ContentOp> OnImage(ImageOp i, Level l) => Image != null && Targets.Contains(i.Seq) ? Image(i) : null;
         }

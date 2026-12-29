@@ -13,6 +13,5 @@ namespace Leafline.Core
             if (o != null && (o.FlattenAnnotations || o.FlattenForms || o.Sanitize || o.ReduceSize)) throw new NotImplementedException();
             return null;
         }
-        void IPdfAnnotations.ApplyRedactions() => throw new NotImplementedException();
     }
 }
