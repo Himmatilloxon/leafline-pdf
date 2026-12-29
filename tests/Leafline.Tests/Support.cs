@@ -32,13 +32,14 @@ namespace Leafline.Tests
             var dir = Path.Combine(Path.GetTempPath(), "LeaflineTests", "corpus-" + hash);
             using (var m = new Mutex(false, "LeaflineCorpus" + hash))
             {
-                m.WaitOne();
+                try { if (!m.WaitOne(TimeoutMs * 2)) throw new TimeoutException("another test run is still making the corpus"); } catch (AbandonedMutexException) { }
                 try { if (!System.IO.File.Exists(Path.Combine(dir, "manifest.json"))) Run(script, "\"" + dir + "\""); }
                 finally { m.ReleaseMutex(); }
             }
             return dir;
         }
 
+        private const int TimeoutMs = 120000;
         public static string Run(string script, string args)
         {
             var p = new ProcessStartInfo(Python, "-X utf8 \"" + script + "\" " + args)
@@ -46,10 +47,12 @@ namespace Leafline.Tests
             using (var x = Process.Start(p))
             {
                 var err = x.StandardError.ReadToEndAsync();
-                var o = x.StandardOutput.ReadToEnd();
-                x.WaitForExit();
+                var o = x.StandardOutput.ReadToEndAsync();
+                // A stuck helper must fail its test and not hold up the whole run.
+                if (!x.WaitForExit(TimeoutMs)) { try { x.Kill(); } catch (InvalidOperationException) { } throw new TimeoutException("python did not finish within " + TimeoutMs / 1000 + " s: " + script); }
+                if (!System.Threading.Tasks.Task.WaitAll(new System.Threading.Tasks.Task[] { o, err }, 10000)) throw new TimeoutException("python left its output open: " + script);
                 if (x.ExitCode != 0) throw new Exception("python failed: " + err.Result);
-                return o;
+                return o.Result;
             }
         }
 
