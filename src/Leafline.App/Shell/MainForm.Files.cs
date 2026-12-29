@@ -87,6 +87,11 @@ namespace Leafline.App
         /// <summary>Things worth knowing about a file that was just opened. Read off the UI thread, after the first page.</summary>
         void Announce(DocumentTab t)
         {
+            bool started = false; var wait = new Timer { Interval = 2500 }; void Begin() { if (started) return; started = true; wait.Dispose(); if (!t.IsDisposed) Inspect(t); }
+            wait.Tick += (s, e) => Begin(); wait.Start(); t.View.SharpTile += Begin; // the first page comes first
+        }
+        void Inspect(DocumentTab t)
+        {
             var doc = t.Document; Task.Run(() =>
             {
                 try

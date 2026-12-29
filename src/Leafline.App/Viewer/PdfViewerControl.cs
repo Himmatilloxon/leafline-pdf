@@ -299,7 +299,9 @@ namespace Leafline.App
             scrollX += now.X - anchor.X; scrollY += now.Y - anchor.Y;
             ZoomMoved(); Scrolled(false);
         }
-        void ZoomMoved() { zoomChanging = true; settle.Stop(); settle.Start(); }
+        bool shownOnce;
+        /// <summary>Sharp rendering waits until the zoom rests, except for the first picture: there is nothing to show meanwhile.</summary>
+        void ZoomMoved() { if (!shownOnce) return; zoomChanging = true; settle.Stop(); settle.Start(); }
         public void ZoomStep(int direction)
         {
             float z = direction > 0 ? NextUp() : steps.LastOrDefault(p => p < zoom * 0.999f);

@@ -94,7 +94,7 @@ namespace Leafline.App
                 }
                 else if (!Continuous) for (int p = last + 1; p <= Math.Min(sizes.Length - 1, last + (TwoUp ? 2 : 1)); p++) AddPreview(jobs, p, 25);
             }
-            RenderWorker.Submit(this, jobs);
+            Program.warm.Cancel(); RenderWorker.Submit(this, jobs);
         }
         void Settled(object s, EventArgs e)
         {
@@ -165,7 +165,7 @@ namespace Leafline.App
             canvas.Invalidate(Rectangle.Intersect(r, new Rectangle(0, 0, ViewW, ViewH)));
             if (key.IsPreview) return;
             if (IsSettled) { int sk = ScaleKey; BitmapCache.Shared.RemoveWhere(this, e => !e.Key.IsPreview && e.Key.Scale != sk); }
-            SharpTile?.Invoke();
+            shownOnce = true; SharpTile?.Invoke();
         }
         /// <summary>Raised whenever a sharp tile arrives (start-up measurement, screenshots).</summary>
         internal event Action SharpTile;

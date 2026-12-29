@@ -27,7 +27,8 @@ namespace Leafline.App
         internal DocumentTab Tab { get; private set; }
         internal IReadOnlyList<DocumentTab> Tabs => tabs.Tabs;
 
-        public MainForm(FileSettings settings, bool hidden)
+        /// <param name="opening">a file is about to be shown, so the home page can wait</param>
+        public MainForm(FileSettings settings, bool hidden, bool opening = false)
         {
             Ui.SetDispatcher(this); Preferences = settings; offscreen = hidden; Text = "Leafline PDF"; Name = "LeaflineMain"; Icon = Icons.App; Font = SystemFonts.MessageBoxFont; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true;
             StartPosition = FormStartPosition.Manual; SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
@@ -38,7 +39,7 @@ namespace Leafline.App
             tabs.Dock = DockStyle.Top; tabs.Selected += Activate; tabs.CloseClicked += i => CloseTab(tabs.Tabs[i]); tabs.MenuRequested += TabMenu;
             status.SizingGrip = false; status.Name = "StatusBar"; statusText.Spring = true; statusText.TextAlign = ContentAlignment.MiddleLeft; statusText.Name = "StatusText"; statusInfo.Name = "PageSize"; status.Items.Add(statusText); status.Items.Add(statusInfo); status.Visible = Preferences.Flag("statusbar", true);
             Controls.Add(body); Controls.Add(rightSplitter); Controls.Add(right); Controls.Add(groupBar); Controls.Add(toolbar); Controls.Add(tabs); Controls.Add(menu); Controls.Add(status); MainMenuStrip = menu;
-            Place(); ApplyMetrics(); ShowHome(true); ApplyTheme(); ResumeLayout(true); Theme.Changed += ApplyTheme; RefreshNow();
+            Place(); ApplyMetrics(false); if (!opening) ShowHome(true); ApplyTheme(); ResumeLayout(true); Theme.Changed += ApplyTheme; RefreshNow();
         }
         protected override bool ShowWithoutActivation => offscreen;
         protected override CreateParams CreateParams { get { var p = base.CreateParams; if (offscreen) p.ExStyle |= 0x08000080; return p; } } // no activate, tool window
@@ -60,8 +61,8 @@ namespace Leafline.App
             Bounds = r;
         }
         void SavePlacement() { if (offscreen) return; var r = fullScreen ? oldBounds : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = (fullScreen ? oldState : WindowState) == FormWindowState.Maximized; Preferences.Set("window", r.X + "," + r.Y + "," + r.Width + "," + r.Height + "," + (max ? 1 : 0)); }
-        void ApplyMetrics() { tabs.Height = this.Px(34); rightSplitter.Width = this.Px(4); right.Width = this.Px(Math.Max(180, Preferences.Int("side.width", 280))); BuildToolbars(); }
-        protected override void OnDpiChanged(DpiChangedEventArgs e) { base.OnDpiChanged(e); ApplyMetrics(); ApplyTheme(); }
+        void ApplyMetrics(bool bars = true) { tabs.Height = this.Px(34); rightSplitter.Width = this.Px(4); right.Width = this.Px(Math.Max(180, Preferences.Int("side.width", 280))); if (bars) BuildToolbars(); }
+        protected override void OnDpiChanged(DpiChangedEventArgs e) { base.OnDpiChanged(e); ApplyMetrics(false); ApplyTheme(); }
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e); if (Tab != null) Tab.View.RenderingEnabled = WindowState != FormWindowState.Minimized;
@@ -74,7 +75,7 @@ namespace Leafline.App
         }
 
         // ---------- tabs ----------
-        void ShowHome(bool on)
+        internal void ShowHome(bool on)
         {
             if (on && home == null) { home = new HomeView(this) { Dock = DockStyle.Fill }; body.Controls.Add(home); home.ApplyTheme(); }
             if (home != null) home.Visible = on;
