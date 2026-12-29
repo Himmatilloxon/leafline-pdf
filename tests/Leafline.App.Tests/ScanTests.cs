@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Leafline.App.Tools;
+using Leafline.Core;
+using Xunit;
+
+namespace Leafline.App.Tests
+{
+    /// <summary>Editing the words of scanned pages. The scans are drawn here: grain, tint, tilt and JPEG noise included.</summary>
+    public class ScanTests
+    {
+        private static bool Has(string lang) => Ocr.Languages().Any(x => x.Key.StartsWith(lang, StringComparison.OrdinalIgnoreCase));
+        private static List<string> Langs => Ocr.Languages().Select(x => x.Key).ToList();
+        private static T Bg<T>(Func<T> f) => Task.Run(f).Result;
+
+        private static IPdfDocument Scan(string[] text, string font = "Times New Roman", FontStyle style = FontStyle.Regular, float pt = 13, float tilt = 0, Color? paper = null, Color? ink = null, bool rules = false, int noise = 10, int dpi = 200)
+        {
+            float k = dpi / 72f; int w = (int)(595 * k), h = (int)(842 * k); var p = paper ?? Color.FromArgb(243, 238, 224); var rnd = new Random(5);
+            using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+            {
+                using (var g = Graphics.FromImage(b)) using (var f = new Font(font, pt * k, style, GraphicsUnit.Pixel)) using (var br = new SolidBrush(ink ?? Color.FromArgb(38, 36, 40)))
+                {
+                    g.Clear(p); g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; g.RotateTransform(tilt);
+                    for (int i = 0; i < text.Length; i++) { g.DrawString(text[i], f, br, 70 * k, (90 + i * pt * 1.75f) * k, StringFormat.GenericTypographic); if (rules) using (var pen = new Pen(Color.Black, k)) g.DrawLine(pen, 60 * k, (90 + (i + 1) * pt * 1.75f - pt * .28f) * k, 520 * k, (90 + (i + 1) * pt * 1.75f - pt * .28f) * k); }
+                }
+                if (noise > 0) { var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, b.PixelFormat); var row = new byte[d.Stride]; for (int y = 0; y < h; y++) { var at = d.Scan0 + y * d.Stride; System.Runtime.InteropServices.Marshal.Copy(at, row, 0, row.Length); for (int x = 0; x < w; x++) { int n = rnd.Next(-noise, noise + 1); for (int c = 0; c < 3; c++) row[x * 3 + c] = (byte)Math.Max(0, Math.Min(255, row[x * 3 + c] + n)); } System.Runtime.InteropServices.Marshal.Copy(row, 0, at, row.Length); } b.UnlockBits(d); }
+                using (var m = new MemoryStream()) { b.Save(m, ImageFormat.Jpeg); m.Position = 0; using (var j = new Bitmap(m)) { var doc = PdfEngine.CreateBlank(new SizeF(595, 842)); doc.Content.AddImage(0, new RectangleF(0, 0, 595, 842), j); return doc; } }
+            }
+        }
+        private static Bitmap Shot(IPdfDocument d, float k = 2) { var s = d.GetPageSize(0); return d.Render(0, k, new Rectangle(0, 0, (int)(s.Width * k), (int)(s.Height * k)), 0, RenderFlags.None, default); }
+        private static void Dump(IPdfDocument d, string name) { var o = Environment.GetEnvironmentVariable("LEAF_SHOTS"); if (o != null) using (var b = Shot(d)) b.Save(Path.Combine(o, name + ".png")); }
+        private static double Darkness(IPdfDocument d, RectangleF r) { using (var b = Shot(d)) { double s = 0; int n = 0; for (int y = (int)(r.Top * 2); y < r.Bottom * 2; y++) for (int x = (int)(r.Left * 2); x < r.Right * 2; x++) { s += 1 - b.GetPixel(x, y).GetBrightness(); n++; } return s / n; } }
+
+        private static readonly string[] Letter = { "Invoice number 40817 of March 2026", "Payment is due within thirty days", "Please contact the office by phone", "Total amount payable: 1,250.00" };
+
+        [Theory]
+        [InlineData("times", "Times New Roman", FontStyle.Regular, 13f, 0f)]
+        [InlineData("arialbold", "Arial", FontStyle.Bold, 14f, 0f)]
+        [InlineData("tilted", "Arial", FontStyle.Regular, 12f, .8f)]
+        [InlineData("small", "Times New Roman", FontStyle.Italic, 9.5f, -.5f)]
+        [InlineData("courier", "Courier New", FontStyle.Regular, 11f, 0f)]
+        public void ALineOfAScanIsReplacedByMatchingText(string name, string font, FontStyle style, float pt, float tilt)
+        {
+            if (!Has("en")) return;
+            using (var d = Scan(Letter, font, style, pt, tilt))
+            {
+                Dump(d, name + "-0"); var lines = Bg(() => ScanText.Read(d, 0, Langs, default)); foreach (var x in lines) Console.WriteLine(name + " | " + x.Text); Assert.Equal(4, lines.Count); var l = lines[1];
+                var sw = System.Diagnostics.Stopwatch.StartNew(); var k = Bg(() => ScanText.Look(d, 0, l, default)); Console.WriteLine(l.Text + " look ms match " + sw.ElapsedMilliseconds); Assert.Equal(Letter[1], l.Text); Console.WriteLine(name + ": " + k.FontName + " " + k.Size + " angle " + k.Angle + " stretch " + k.Stretch + " match " + k.Match + " ink " + k.Ink);
+                Assert.Equal(font, k.Family); Assert.Equal(style & FontStyle.Bold, k.Style & FontStyle.Bold); Assert.InRange(k.Size, pt * .95f, pt * 1.05f); Assert.InRange(k.Angle, tilt - .25f, tilt + .25f); Assert.True(k.Match > .6);
+                d.Content.ReplaceScannedText(0, new[] { ScanText.Make(l, k, "Payment is due within sixty days") }); Dump(d, name + "-1");
+                Assert.Contains("sixty days", d.Text.GetText(0)); var again = Bg(() => ScanText.Read(d, 0, Langs, default)).Select(x => x.Text).ToList();
+                if (name != "courier") Assert.Equal(new[] { Letter[0], "Payment is due within sixty days", Letter[2], Letter[3] }.Select(x => x.Replace(" ", "")), again.Select(x => x.Replace(" ", ""))); // the neighbours did not change
+                d.Undo(); Assert.Equal("", (d.Text.GetText(0) ?? "").Trim()); if (name != "courier") Assert.Contains(Bg(() => ScanText.Read(d, 0, Langs, default)), x => x.Text == Letter[1]);
+            }
+        }
+
+        [Fact]
+        public void RemovedWordsAreGoneFromThePictureAndLinesOfTheFormStay()
+        {
+            if (!Has("en")) return;
+            using (var d = Scan(Letter, "Arial", rules: true))
+            {
+                Dump(d, "rules-0"); var l = Bg(() => ScanText.Read(d, 0, Langs, default)).Single(x => x.Text.StartsWith("Payment")); var k = Bg(() => ScanText.Look(d, 0, l, default)); double was = Darkness(d, l.Box);
+                d.Content.ReplaceScannedText(0, new[] { ScanText.Make(l, k, "") }); Dump(d, "rules-1"); Assert.True(Darkness(d, new RectangleF(l.Box.X, l.Box.Y, l.Box.Width, l.Box.Height * .7f)) < .1 && was > .1);
+                Assert.True(Darkness(d, new RectangleF(75, 90 + 2 * 13 * 1.75f - 13 * .28f - .3f, 300, .7f)) > .4);
+                var pic = d.Content.HitTestObject(0, new PointF(l.Box.X + 20, l.Box.Y + 5), 0); Assert.True(pic.IsImage); // nothing lies on top: the pixels themselves changed
+                Assert.DoesNotContain(Bg(() => ScanText.Read(d, 0, Langs, default)), x => x.Text.Contains("Payment"));
+            }
+        }
+
+        [Fact]
+        public void RussianIsRecognisedWithoutChoosingALanguage()
+        {
+            if (!Has("ru") || !Has("en")) return; var t = new[] { "Договор поставки оборудования", "Оплата производится в течение месяца", "Стороны подписали настоящий договор" };
+            using (var d = Scan(t, "Times New Roman", pt: 14))
+            {
+                var l = Bg(() => ScanText.Read(d, 0, Langs.OrderBy(x => x).ToList(), default)).Single(x => x.Text.StartsWith("Оплата")); Assert.Equal(t[1], l.Text); var k = Bg(() => ScanText.Look(d, 0, l, default)); Assert.Equal("Times New Roman", k.Family);
+                d.Content.ReplaceScannedText(0, new[] { ScanText.Make(l, k, "Оплата производится в течение недели") }); Dump(d, "russian-1"); Assert.Contains("недели", d.Text.GetText(0));
+            }
+        }
+
+        [Fact]
+        public void ColouredTextAndSearchableLayer()
+        {
+            if (!Has("en")) return;
+            using (var d = Scan(Letter, "Arial", FontStyle.Bold, 15, ink: Color.FromArgb(170, 30, 30), paper: Color.White))
+            {
+                Ocr.WriteLayer(d, new Dictionary<int, List<List<Ocr.Word>>> { [0] = Bg(() => Ocr.ReadPage(d, 0, Langs.First(x => x.StartsWith("en")), default)) }); Assert.Contains("Payment", d.Text.GetText(0));
+                var l = Bg(() => ScanText.Read(d, 0, Langs, default)).Single(x => x.Text.StartsWith("Payment")); var k = Bg(() => ScanText.Look(d, 0, l, default)); Assert.InRange(k.Ink.R, 150, 190); Assert.InRange(k.Ink.G, 10, 60);
+                d.Content.ReplaceScannedText(0, new[] { ScanText.Make(l, k, "Payment was received, thank you") }); Dump(d, "red-1"); var text = d.Text.GetText(0); Assert.DoesNotContain("thirty", text); Assert.Contains("received", text); Assert.Contains("contact", text); Assert.Contains("40817", text);
+                var hit = d.Content.HitTestObject(0, new PointF(l.Box.X + 30, l.Box.Y + l.Box.Height / 2), 1); Assert.False(hit.IsImage); d.Content.SetObjectText(hit, "Payment arrived"); Assert.Contains("arrived", d.Text.GetText(0)); // it is ordinary text now
+            }
+        }
+
+        [Fact]
+        public void PageTurnedInTheFileIsEditedUpright()
+        {
+            if (!Has("en")) return; // a sideways scan that the file shows upright through its rotation
+            using (var d = Scan(Letter, "Arial"))
+            {
+                using (var up = Shot(d, 200 / 72f)) { up.RotateFlip(RotateFlipType.Rotate270FlipNone); d.Pages.InsertBlank(1, new SizeF(842, 595)); d.Content.AddImage(1, new RectangleF(0, 0, 842, 595), up); } d.Pages.Delete(new[] { 0 }); d.Pages.Rotate(new[] { 0 }, 90); Assert.InRange(d.GetPageSize(0).Width, 594, 596);
+                var l = Bg(() => ScanText.Read(d, 0, Langs, default)).Single(x => x.Text.StartsWith("Payment")); d.Content.ReplaceScannedText(0, new[] { ScanText.Make(l, Bg(() => ScanText.Look(d, 0, l, default)), "Payment is due within sixty days") }); Dump(d, "turned-1");
+                Assert.Equal(new[] { Letter[0], "Payment is due within sixty days", Letter[2], Letter[3] }, Bg(() => ScanText.Read(d, 0, Langs, default)).Select(x => x.Text));
+            }
+        }
+
+        [Fact]
+        public void BlackAndWhiteScanStaysBlackAndWhite()
+        {
+            if (!Has("en")) return;
+            using (var d = Scan(Letter, "Times New Roman", noise: 0, paper: Color.White, ink: Color.Black)) using (var b = Shot(d, 200 / 72f))
+            {
+                for (int y = 0; y < b.Height; y++) for (int x = 0; x < b.Width; x++) b.SetPixel(x, y, b.GetPixel(x, y).GetBrightness() < .5 ? Color.Black : Color.White); d.Pages.InsertBlank(1, new SizeF(595, 842)); d.Content.AddImage(1, new RectangleF(0, 0, 595, 842), b); d.Pages.Delete(new[] { 0 });
+                var l = Bg(() => ScanText.Read(d, 0, Langs, default)).Single(x => x.Text.StartsWith("Payment")); d.Content.ReplaceScannedText(0, new[] { ScanText.Make(l, Bg(() => ScanText.Look(d, 0, l, default)), "Payment is due within sixty days") }); Dump(d, "mono-1");
+                var f = Path.Combine(Path.GetTempPath(), "leafline-" + Guid.NewGuid().ToString("N") + ".pdf"); try { d.Save(f); Assert.True(new FileInfo(f).Length < 80000, "size " + new FileInfo(f).Length); using (var again = PdfEngine.Open(f)) Assert.Contains("sixty", again.Text.GetText(0)); } finally { File.Delete(f); }
+            }
+        }
+
+        [Fact]
+        public void TheWholePageBecomesText()
+        {
+            if (!Has("en")) return;
+            using (var d = Scan(Letter, "Arial"))
+            {
+                var r = Bg(() => { var x = ScanText.Lines(d, 0, Langs, default, out int skipped); Assert.Equal(0, skipped); return x; }); Assert.Equal(4, r.Count); d.Content.ReplaceScannedText(0, r); Dump(d, "all-1"); var t = d.Text.GetText(0); foreach (var l in Letter) Assert.Contains(l, t);
+                Assert.Empty(ScanText.Lines(d, 0, Langs, default, out _)); d.Undo(); Assert.Equal("", (d.Text.GetText(0) ?? "").Trim());
+            }
+        }
+
+        [Fact]
+        public void ClickingALineOpensItAndTypingChangesTheScan() => Window.Run("scan_images.pdf", w =>
+        {
+            if (!Has("en")) return; w.Settle(); var doc = w.Form.Tab.Document; var line = Bg(() => ScanText.Read(doc, 0, Langs, default)).First(x => x.Text.StartsWith("Scanned"));
+            Assert.True(w.Form.Run("edit.object")); var c = w.View.PageToClient(0, line.Box); var at = new PointF(c.X + c.Width / 2, c.Y + c.Height / 2); w.Down(at); w.Up(at); w.Until(() => InPlaceEditor.IsOpen, "line editor", 30000);
+            var box = w.View.Canvas.Controls.Find("InPlaceText", true).Single(); Assert.Equal("Scanned sheet 1", box.Text); var shots = Environment.GetEnvironmentVariable("LEAF_SHOTS"); if (shots != null) { Application.DoEvents(); using (var b = new Bitmap(w.Form.Width, w.Form.Height)) { w.Form.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(shots, "ui.png")); } } box.Text = "Edited sheet 1"; InPlaceEditor.CommitActive();
+            Assert.Contains("Edited sheet 1", doc.Text.GetText(0)); Assert.True(w.Form.Run("edit.undo")); Assert.DoesNotContain("Edited", doc.Text.GetText(0) ?? "");
+        });
+    }
+}

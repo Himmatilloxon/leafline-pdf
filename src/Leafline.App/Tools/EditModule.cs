@@ -1,4 +1,6 @@
 using System;
+using System.Threading.Tasks;
+using System.Threading;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -57,7 +59,7 @@ namespace Leafline.App.Tools
     internal sealed class EditObjectTool : ToolBase
     {
         private PageObjectInfo _obj; private int _handle = -1; private RectangleF _new; private bool _moved; private Point _down;
-        public EditObjectTool() { Hint = "Click a piece of text or an image. Drag to move, Delete to remove, double-click text to change it. Text does not re-flow."; }
+        public EditObjectTool() { Hint = "Click a piece of text or an image. Drag to move, Delete to remove, double-click text to change it. In a scan, click a line to edit its words."; }
         public override string Name => "Edit text and objects"; public override Cursor Cursor => _obj != null ? Cursors.SizeAll : Cursors.Default;
         private static PointF[] Corners(RectangleF b) => new[] { new PointF(b.Left, b.Top), new PointF(b.Right, b.Top), new PointF(b.Right, b.Bottom), new PointF(b.Left, b.Bottom) };
         public override bool MouseDown(PageHit hit, MouseEventArgs e)
@@ -79,7 +81,45 @@ namespace Leafline.App.Tools
             }
             Repaint(); return true;
         }
-        protected override void Released() { if (_obj == null || !_moved) return; _moved = false; Move(_new); }
+        protected override void Released() { if (_obj == null) return; if (!_moved) { if (_obj.IsImage && _handle < 0) ClickScan(Page, Start); return; } _moved = false; Move(_new); }
+
+        // ---------- words in pictures ----------
+        private readonly Dictionary<int, List<ScanLine>> _scan = new Dictionary<int, List<ScanLine>>(); private CancellationTokenSource _reading; private int _readingPage = -1; private PointF _wanted; private bool _own;
+        /// <summary>A click on a picture: reads the words of the page once, then opens the line under the click.</summary>
+        private async void ClickScan(int page, PointF at)
+        {
+            if (!(SynchronizationContext.Current is WindowsFormsSynchronizationContext)) SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext()); // the work below must come back to this thread
+            _wanted = at; if (_reading != null && _readingPage == page) return; StopReading(); var doc = Doc; var view = View; var cts = _reading = new CancellationTokenSource(); _readingPage = page;
+            try
+            {
+                if (!_scan.TryGetValue(page, out var lines))
+                {
+                    var langs = Ocr.Languages().Select(x => x.Key).ToList(); var last = Host.Settings.Get("ocr.lang"); if (langs.Remove(last)) langs.Insert(0, last);
+                    if (langs.Count == 0) { Host.SetStatus("Image selected. Windows has no text recognition language installed, so words in pictures cannot be edited."); return; }
+                    Host.SetStatus("Reading the words in this picture…"); lines = await Task.Run(() => ScanText.Read(doc, page, langs, cts.Token).Where(l => ScanText.InPicture(doc, page, l.Box)).ToList(), cts.Token);
+                    if (cts.IsCancellationRequested) return; _scan[page] = lines; view.InvalidatePage(page);
+                    Host.SetStatus(lines.Count == 0 ? "Image selected. No readable words were found in it." : "Click an outlined line to edit its words.");
+                }
+                var line = lines.FirstOrDefault(l => RectangleF.Inflate(l.Box, 2, 2).Contains(_wanted)); if (line == null) return;
+                var look = await Task.Run(() => ScanText.Look(doc, page, line, cts.Token), cts.Token); if (cts.IsCancellationRequested || Dragging || InPlaceEditor.IsOpen) return;
+                if (look == null) { Host.SetStatus("The writing on this line is too faint to edit."); return; }
+                EditScan(page, line, look);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { if (!cts.IsCancellationRequested) Host.ShowError(ex.Message); }
+            finally { if (_reading == cts) { _reading = null; _readingPage = -1; } cts.Dispose(); }
+        }
+        private void EditScan(int page, ScanLine line, TextLook look)
+        {
+            _obj = null; Repaint(); var style = new ToolStyle { FontName = look.Family, FontSize = look.Size, TextColor = look.Ink, Fill = look.Paper }; var view = View; var host = Host;
+            InPlaceEditor.Open(view, page, line.Box, line.Text, style, true, true, (text, r, s) =>
+            {
+                text = text.Replace("\n", " "); if (text == line.Text && s.FontName == look.Family && Math.Abs(s.FontSize - look.Size) < .06f && s.TextColor.ToArgb() == look.Ink.ToArgb()) return;
+                _own = true; try { Kit.Try(host, () => { view.Document.Content.ReplaceScannedText(page, new[] { ScanText.Make(line, look, text, s) }); if (_scan.TryGetValue(page, out var l)) l.Remove(line); }); } finally { _own = false; }
+                view.InvalidatePage(page);
+            });
+        }
+        private void StopReading() { var c = _reading; _reading = null; _readingPage = -1; if (c != null) try { c.Cancel(); } catch (ObjectDisposedException) { } }
         private void Move(RectangleF to)
         {
             var o = _obj; _obj = null; Doc.Content.MoveObject(o, to); _obj = Doc.Content.HitTestObject(o.Page, new PointF(to.X + to.Width / 2, to.Y + to.Height / 2), Tol(3)); if (_obj != null && _obj.IsImage != o.IsImage) _obj = null; Repaint();
@@ -101,10 +141,11 @@ namespace Leafline.App.Tools
             return base.KeyDown(e);
         }
         public override void Activate(IAppHost host, IDocumentView view) { base.Activate(host, view); Doc.Changed += DocChanged; }
-        public override void Deactivate() { Doc.Changed -= DocChanged; _obj = null; base.Deactivate(); }
-        private void DocChanged(object s, DocumentChangedEventArgs e) { if (e.Kind == ChangeKind.Page || e.Kind == ChangeKind.Structure || e.Kind == ChangeKind.Reloaded) _obj = null; } // object numbers are no longer valid
+        public override void Deactivate() { Doc.Changed -= DocChanged; _obj = null; StopReading(); foreach (var p in _scan.Keys.ToList()) View.InvalidatePage(p); base.Deactivate(); _scan.Clear(); }
+        private void DocChanged(object s, DocumentChangedEventArgs e) { if (e.Kind == ChangeKind.Page || e.Kind == ChangeKind.Structure || e.Kind == ChangeKind.Reloaded) { _obj = null; if (!_own) { StopReading(); foreach (var p in _scan.Keys.ToList()) View.InvalidatePage(p); _scan.Clear(); } } } // object numbers are no longer valid
         public override void PaintOverlay(Graphics g, int page, Func<RectangleF, RectangleF> toClient)
         {
+            if (_scan.TryGetValue(page, out var lines) && !(Dragging && _moved)) using (var pen = new Pen(Color.FromArgb(150, 0, 110, 200)) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot }) foreach (var l in lines) { var q = toClient(l.Box); g.DrawRectangle(pen, q.X - 2, q.Y - 2, q.Width + 4, q.Height + 4); }
             if (_obj == null || page != _obj.Page) return; var b = Dragging && _moved ? _new : _obj.Bounds; var r = toClient(b); Ghost.Dashed(g, r); foreach (var c in Corners(b)) Ghost.Handle(g, Ghost.Pt(toClient, c));
         }
     }

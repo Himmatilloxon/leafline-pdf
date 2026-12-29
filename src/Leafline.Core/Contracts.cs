@@ -315,6 +315,16 @@ namespace Leafline.Core
         public string FontName; public float FontSize; public Color Color;
     }
     public sealed class HiddenWord { public string Text; public RectangleF Box; }
+    /// <summary>One line of a scanned page that becomes real text. All positions are in page space.</summary>
+    public sealed class ScannedLine
+    {
+        public RectangleF[] Words;                          // places of the old words, whose pixels are removed
+        public string Text;                                 // empty = only remove
+        public PointF Baseline;                             // where the text starts
+        public float Angle;                                 // degrees, clockwise on the screen
+        public float Stretch = 1;                           // width of the letters; 1 = as the font has them
+        public string FontName = "Arial"; public float FontSize = 12; public Color Color = Color.Black;
+    }
     public interface IPdfContent
     {
         void AddText(int page, RectangleF box, string text, string fontName, float fontSize, Color color); // embeds a font when non-Latin
@@ -329,6 +339,8 @@ namespace Leafline.Core
         IReadOnlyList<Bitmap> ExtractImages(int page);
         /// <summary>Adds invisible, searchable text over a scanned page. Any script works.</summary>
         void AddHiddenText(int page, IReadOnlyList<HiddenWord> words);
+        /// <summary>Takes the words out of the picture itself, fills the place with the paper around it, and writes normal text there.</summary>
+        void ReplaceScannedText(int page, IReadOnlyList<ScannedLine> lines);
     }
 
     // ---- Outline, attachments ----

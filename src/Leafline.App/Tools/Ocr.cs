@@ -69,10 +69,10 @@ namespace Leafline.App.Tools
             {
                 var cur = h.Settings.Get("ocr.lang") ?? System.Globalization.CultureInfo.CurrentUICulture.Name;
                 var l = d.Choice("Language of the text", langs.Select(x => x.Value), Math.Max(0, langs.FindIndex(x => x.Key == cur))); var pages = d.Pages(doc, h.View);
-                var mode = d.Choice("Result", new[] { "Make this document searchable (looks the same)", "Text to copy" }); var skip = d.Tick("Skip pages that already have text", true);
+                var mode = d.Choice("Result", new[] { "Make this document searchable (looks the same)", "Editable text (replaces the words in the picture)", "Text to copy" }); var skip = d.Tick("Skip pages that already have text", true);
                 d.Note("Recognition runs on this PC with the engine built into Windows; nothing is sent anywhere. Results depend on the quality of the scan and may contain errors. More languages can be added in Windows Settings.");
                 if (!d.Run()) return;
-                var lang = langs[l.SelectedIndex].Key; h.Settings.Set("ocr.lang", lang); var todo = pages.GetSet().Where(p => !skip.Checked || (doc.Text.GetText(p) ?? "").Trim().Length < 3).ToArray();
+                var lang = langs[l.SelectedIndex].Key; h.Settings.Set("ocr.lang", lang); var todo = pages.GetSet().Where(p => !skip.Checked || mode.SelectedIndex == 1 || (doc.Text.GetText(p) ?? "").Trim().Length < 3).ToArray(); if (mode.SelectedIndex == 1) { ScanText.Convert(h, todo); return; }
                 if (todo.Length == 0) { Kit.Info(h, "Recognise text", "All these pages already have text."); return; }
                 bool pdf = mode.SelectedIndex == 0;
                 var found = new Dictionary<int, List<List<Word>>>();
@@ -93,11 +93,16 @@ namespace Leafline.App.Tools
 
         internal static List<List<Word>> ReadPage(IPdfDocument doc, int page, string lang, CancellationToken ct)
         {
-            var s = doc.GetPageSize(page); float k = Math.Min(300f / 72, 4200f / Math.Max(s.Width, s.Height)); // about 300 dpi, below the engine's size limit
-            using (var b = doc.Render(page, k, new Rectangle(0, 0, Math.Max(40, (int)(s.Width * k)), Math.Max(40, (int)(s.Height * k))), 0, RenderFlags.None, ct))
+            using (var b = Picture(doc, page, ct, out float k))
             {
                 var r = Recognize(b, lang); foreach (var w in r.SelectMany(x => x)) w.Box = new RectangleF(w.Box.X / k, w.Box.Y / k, w.Box.Width / k, w.Box.Height / k); return r;
             }
+        }
+        /// <summary>The page at about 300 dpi, below the size limit of the recognition engine.</summary>
+        internal static Bitmap Picture(IPdfDocument doc, int page, CancellationToken ct, out float k)
+        {
+            var s = doc.GetPageSize(page); k = Math.Min(300f / 72, 4200f / Math.Max(s.Width, s.Height));
+            return doc.Render(page, k, new Rectangle(0, 0, Math.Max(40, (int)(s.Width * k)), Math.Max(40, (int)(s.Height * k))), 0, RenderFlags.None, ct);
         }
 
         /// <summary>Puts the recognised words on the pages as invisible text; one undo step.</summary>

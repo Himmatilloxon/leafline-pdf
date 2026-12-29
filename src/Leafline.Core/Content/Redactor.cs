@@ -16,6 +16,11 @@ namespace Leafline.Core
     {
         private readonly List<Box> _areas; private readonly StringBuilder _text = new StringBuilder(); private int _lastSeq = -9;
         public bool Unsure;
+        /// <summary>
+        /// Set to edit a scan: words in pictures are replaced by the paper around them, drawings stay. The boxes say where text (such as a
+        /// hidden recognised layer) is removed; they are smaller than the picture areas, which would touch the lines above and below.
+        /// </summary>
+        public List<Box> Heal;
         /// <summary>Removed text, pieces separated by line feeds.</summary>
         public string Removed => _text.ToString();
 
@@ -46,7 +51,7 @@ namespace Leafline.Core
             if (g == null || t.S.Font == null || t.S.Font.Type3 || t.Vertical) { top = Math.Max(900, t.S.Font?.Ascent ?? 0); bottom = Math.Min(-220, t.S.Font?.Descent ?? 0); }
             else if (g.Length > 0 && char.IsUpper(g[0]) && g.Normalize(NormalizationForm.FormD).Length > g.Length || g.Length > 0 && g[0] > 0x2E7F) top = 930;
             var c = t.Cell(i, bottom, top, .04).Select(p => new Pt(p.X, p.Y)).ToList(); double size = Area(c);
-            foreach (var a in _areas)
+            foreach (var a in Heal ?? _areas)
             {
                 if (size <= 1e-9) { if (c.Any(p => p.X >= a.X0 && p.X <= a.X1 && p.Y >= a.Y0 && p.Y <= a.Y1)) return true; continue; }
                 if (Area(Common(c, a)) > size * 1e-4) return true;
@@ -59,7 +64,7 @@ namespace Leafline.Core
             if (t.Items.Count == 0) return null;
             bool any;
             var hit = t.Items.Select(i => i.IsGlyph && Under(t, i)).ToArray(); any = hit.Any(h => h);
-            if (!any && !(t.S.Font?.Exact ?? false))
+            if (!any && Heal == null && !(t.S.Font?.Exact ?? false))
             {
                 // Widths are guesses: look at the whole line in both directions.
                 var b = Box.Empty; foreach (var i in t.Items.Where(x => x.IsGlyph)) foreach (var c in t.Cell(i, -250, 950)) b.Add(c.X, c.Y);
@@ -67,7 +72,7 @@ namespace Leafline.Core
             }
             if (!any) return null;
             Touch(t.S.FillTile); Touch(t.S.StrokeTile);
-            bool all = !(t.S.Font?.Exact ?? false);
+            bool all = Heal == null && !(t.S.Font?.Exact ?? false);
             if (t.Seq != _lastSeq + 1 && _text.Length > 0) _text.Append('\n'); _lastSeq = t.Seq;
             var keep = new bool[hit.Length];
             for (int i = 0; i < hit.Length; i++)
@@ -107,6 +112,7 @@ namespace Leafline.Core
         /// </summary>
         protected override CosRef OnPattern(PatternUse p)
         {
+            if (Heal != null) return null;
             var d = p.Pattern.Dict; var bb = Box.From(Cos.Nums(d, "BBox")); double sx = Math.Abs(Cos.Num(d, "XStep")), sy = Math.Abs(Cos.Num(d, "YStep")); var m = Mx.From(Cos.Nums(d, "Matrix")) * p.Base;
             if (sx < 1e-3) sx = bb.W; if (sy < 1e-3) sy = bb.H;
             var cells = new List<Box>();
@@ -144,11 +150,11 @@ namespace Leafline.Core
             {
                 var c = Common(quad, a); if (Area(c) <= 0) continue;
                 var b = Box.Empty; foreach (var p in c) { inv.Apply(p.X, p.Y, out var x, out var y); b.Add(x, y); }
-                if (b.X0 <= .0005 && b.Y0 <= .0005 && b.X1 >= .9995 && b.Y1 >= .9995) return none;
+                if (Heal == null && b.X0 <= .0005 && b.Y0 <= .0005 && b.X1 >= .9995 && b.Y1 >= .9995) return none;
                 cuts.Add(b);
             }
             if (cuts.Count == 0) return null;
-            var made = Blank(i.Image, cuts);
+            var made = Blank(i.Image, cuts); if (made == null && Heal != null) throw new PdfException("The picture on this page has a format that cannot be changed.");
             return made == null ? none : new List<ContentOp> { new ContentOp("Do", new CosName(Put(l, "XObject", made, "LFi"))) };
         }
 
@@ -159,7 +165,7 @@ namespace Leafline.Core
             using (var bmp = Doc.DecodeImage(image))
             {
                 if (bmp == null) return null;
-                Paint(bmp, cuts, stencil ? Color.White : Color.Black);
+                if (Heal != null) { foreach (var q in cuts) ImageHealer.Remove(bmp, Pixels(bmp, q)); } else Paint(bmp, cuts, stencil ? Color.White : Color.Black);
                 CosRef r;
                 if (stencil)
                 {
@@ -169,7 +175,7 @@ namespace Leafline.Core
                     bmp.UnlockBits(data);
                     r = Cos.Add(CosStream.Flate(new CosDict().SetName("Type", "XObject").SetName("Subtype", "Image").Set("ImageMask", true).Set("Width", (long)w).Set("Height", (long)h).Set("BitsPerComponent", 1L), bits));
                 }
-                else r = Doc.AddImageObject(bmp);
+                else r = Doc.AddImageObject(bmp, Heal != null ? 93 : 0);
                 var made = (CosStream)Cos.Resolve(r);
                 foreach (var k in new[] { "OC", "Interpolate", "Intent" }) if (image.Dict.Has(k)) made.Dict[k] = image.Dict[k];
                 foreach (var k in new[] { "SMask", "Mask" })
@@ -178,14 +184,19 @@ namespace Leafline.Core
                     using (var mb = Doc.DecodeImage(ms))
                     {
                         if (mb == null) return null;
-                        bool st = k == "Mask"; Paint(mb, cuts, Color.Black);
-                        if (st) Invert(mb, cuts);           // black paints in a stencil, white in a soft mask
+                        bool st = k == "Mask"; if (Heal != null) foreach (var q in cuts) ImageHealer.Remove(mb, Pixels(mb, q)); else Paint(mb, cuts, Color.Black);
+                        if (st) Invert(mb, Heal != null ? new List<Box>() : cuts);           // black paints in a stencil, white in a soft mask
                         var mr = Doc.AddImageObject(mb); var mo = (CosStream)Cos.Resolve(mr); mo.Dict.SetName("ColorSpace", "DeviceGray"); if (ms.Dict.Has("Matte")) mo.Dict["Matte"] = ms.Dict["Matte"];
                         made.Dict["SMask"] = mr;
                     }
                 }
                 return r;
             }
+        }
+        private static Rectangle Pixels(Bitmap b, Box q)
+        {
+            int x0 = (int)Math.Floor(q.X0 * b.Width + .001), x1 = (int)Math.Ceiling(q.X1 * b.Width - .001), y0 = (int)Math.Floor((1 - q.Y1) * b.Height + .001), y1 = (int)Math.Ceiling((1 - q.Y0) * b.Height - .001);
+            return Rectangle.Intersect(Rectangle.FromLTRB(x0, y0, Math.Max(x0, x1), Math.Max(y0, y1)), new Rectangle(0, 0, b.Width, b.Height));
         }
         private static void Paint(Bitmap b, List<Box> cuts, Color c)
         {
@@ -207,6 +218,7 @@ namespace Leafline.Core
 
         protected override List<ContentOp> OnShading(ContentOp op, GState s, Level l)
         {
+            if (Heal != null) return null;
             if (_cell) return null;
             // Paints the whole clip area; the coloured box covers it. Meshes can draw recognisable shapes and are dropped.
             var o = Cos.Resolve(Cos.Dict(l.Res, "Shading")?[op.NameArg(0) ?? ""]); if (!(o is CosStream)) return null;
@@ -259,6 +271,7 @@ namespace Leafline.Core
 
         protected override List<ContentOp> OnPath(PathOp p, Level l)
         {
+            if (Heal != null) return null;
             var m = p.S.Ctm; double pen = p.Strokes ? Math.Max(p.S.LineWidth, 0) * m.MaxScale / 2 + .05 : 0;
             var subs = Flatten(p.Build, m); if (p.Closes && subs.Count > 0) subs[subs.Count - 1].Closed = true;
             bool rectClip = p.Clip != null && p.Build.Count == 1 && p.Build[0].Name == "re";

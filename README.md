@@ -19,6 +19,7 @@ It uses .NET Framework 4.8, which is already part of Windows 10 (1903 and later)
 - **Organise pages**: reorder, rotate, delete, insert, extract, replace, split, page labels, combine PDFs and pictures
 - **Protect**: passwords and permissions (AES-256), redaction that removes the content, removal of hidden information
 - **Convert**: create from pictures or text, export to pictures, text or Word, reduce file size, compare two documents, make scans searchable (OCR built into Windows)
+- **Edit scans**: choose Edit Text and Objects, click a line in a scanned page or picture and type. The old words are taken out of the picture and yours are written in a matching font, size and colour. *Recognise Text* can turn whole pages into editable text
 
 Everything runs on your PC. The program makes no network connections of its own.
 
@@ -40,6 +41,7 @@ A real low-end laptop has not been tested. In a simulation, with the program lim
 
 ## Limits worth knowing
 
+- Editing scans needs a text recognition language installed in Windows. It works line by line on printed text; handwriting, very faint print and decorative fonts are not reliable. The font is the closest common one, so check names and numbers against the original.
 - Fill & Sign places a picture of your signature. It does not create certificate-based digital signatures, but it does show and check existing ones.
 - Existing text is edited one run at a time; paragraphs do not reflow.
 - Word export keeps paragraphs and pictures, not tables or columns.

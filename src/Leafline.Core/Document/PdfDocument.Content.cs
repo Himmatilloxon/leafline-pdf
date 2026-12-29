@@ -244,6 +244,28 @@ namespace Leafline.Core
                 AddPageContent(p, o.ToString(), false);
             });
         }
+        void IPdfContent.ReplaceScannedText(int page, IReadOnlyList<ScannedLine> lines)
+        {
+            Require(PdfPermissions.Modify, "changing the page content"); CheckPage(page);
+            var list = (lines ?? new ScannedLine[0]).Where(l => l?.Words != null && l.Words.Any(w => w.Width > 0 && w.Height > 0)).ToList(); if (list.Count == 0) return;
+            if (list.Any(l => !(l.FontSize > 0 && l.FontSize <= 2000) || !(l.Stretch > .05f && l.Stretch < 20) || float.IsNaN(l.Baseline.X + l.Baseline.Y + l.Angle))) throw new PdfException("The font size is not valid.");
+            Edit("Edit scanned text", Change(ChangeKind.Page, page), () =>
+            {
+                var g = Geometry(page); var words = list.SelectMany(l => l.Words).Where(w => w.Width > 0 && w.Height > 0).ToList();
+                // Hidden text of the neighbouring lines often reaches into this one, so only what crosses the middle of a word goes.
+                new Redactor(this, words.Select(w => g.ToUserBox(w))) { Heal = words.Select(w => g.ToUserBox(new RectangleF(w.X, w.Y + w.Height * .35f, w.Width, w.Height * .3f))).ToList() }.RunPage(page);
+                var p = NeedPage(page); var fonts = new FontSet(Cos) { OneFont = true }; var o = new StringBuilder();
+                foreach (var l in list)
+                {
+                    var text = (l.Text ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').TrimEnd(); if (text.Trim().Length == 0) continue;
+                    double a = -l.Angle * Math.PI / 180, cos = Math.Cos(a), sin = Math.Sin(a);
+                    o.Append("q ").Append(M(new Mx(cos, sin, -sin, cos, 0, 0) * g.UprightFrame(new RectangleF(l.Baseline.X, l.Baseline.Y - 1, 1, 1)))).Append(Rgb(l.Color, false)).Append(' ').Append(Mx.N(Math.Round(l.Stretch * 100, 2))).Append(" Tz\n");
+                    FontSet.Show(o, fonts.Layout(text, l.FontName, l.FontSize, 0)[0], l.FontSize, 0, 0); o.Append("Q\n");
+                }
+                if (o.Length > 0) { AddFonts(p, fonts); AddPageContent(p, o.ToString(), false); }
+                fonts.Finish();
+            });
+        }
         /// <summary>Takes out our own earlier layer, so that recognising again does not double the text.</summary>
         private void RemoveOcrLayer(CosDict page, CosRef font)
         {

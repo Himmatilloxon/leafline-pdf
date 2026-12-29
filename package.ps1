@@ -1,5 +1,5 @@
 # Builds the portable release archive in dist\. One package serves 64-bit and 32-bit Windows.
-param([string]$Version = "1.0.1")
+param([string]$Version = "1.1.0")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 dotnet build src/Leafline.App -c Release "-p:Version=$Version" -v q --nologo
