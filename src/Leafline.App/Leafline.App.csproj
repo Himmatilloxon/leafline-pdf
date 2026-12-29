@@ -5,5 +5,7 @@
     <RootNamespace>Leafline.App</RootNamespace>
     <AssemblyName>LeaflinePDF</AssemblyName>
   </PropertyGroup>
+  <!-- Framework assemblies, loaded only when used: read aloud (System.Speech), DPAPI for saved signatures (System.Security). -->
+  <ItemGroup><Reference Include="System.Speech" /><Reference Include="System.Security" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\Leafline.Core\Leafline.Core.csproj" /></ItemGroup>
 </Project>
