@@ -33,6 +33,24 @@ namespace Leafline.Tests
             AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Line, AnnotationKind.Arrow, AnnotationKind.Polygon, AnnotationKind.PolyLine, AnnotationKind.Stamp, AnnotationKind.Redaction, AnnotationKind.Link
         };
 
+        [Fact]
+        public void Dash_subject_and_opacity_round_trip()
+        {
+            using (var w = new Work())
+            using (var d = PdfEngine.Open(Corpus.File("simple_text.pdf")))
+            {
+                var kinds = new[] { AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Line, AnnotationKind.Polygon, AnnotationKind.Ink, AnnotationKind.FreeText, AnnotationKind.Arrow }; int n = 0;
+                foreach (var k in kinds) { var a = Make(k, 0, new RectangleF(60, 60 + 70 * n++, 200, 50)); a.Dash = new[] { 12f, 12f }; a.Subject = "Тема"; a.Opacity = .5f; a.Color = Color.Red; a.BorderWidth = 4; d.Annotations.Add(a); }
+                d.SaveCopy(w["d.pdf"]); using (var b = d.Page(0, 1)) { int red = Util.Count(b, new Rectangle(60, 60, 200, 5), c => c.IsNear(Color.FromArgb(255, 127, 127), 12)); Assert.InRange(red, 250, 560); }   // half of the edge, half as strong
+                using (var e = PdfEngine.Open(w["d.pdf"]))
+                {
+                    var l = e.Annotations.GetPage(0); Assert.Equal(kinds.Length, l.Count); foreach (var a in l) { Assert.Equal(new[] { 12f, 12f }, a.Dash); Assert.Equal("Тема", a.Subject); Assert.Equal(.5f, a.Opacity, 2); }
+                    var r = l[0]; r.Dash = null; e.Annotations.Update(r); Assert.Null(e.Annotations.GetPage(0)[0].Dash); using (var b = e.Page(0, 1)) Assert.True(Util.Count(b, new Rectangle(60, 60, 200, 5), c => c.IsNear(Color.FromArgb(255, 127, 127), 12)) > 700);
+                }
+                Assert.Equal("ok", Util.Py("p=pymupdf.open(f)[0]\nfor a in p.annots():\n  assert a.info['subject']=='Тема' and abs(a.opacity-.5)<.01 and a.border['style']=='D' and list(a.border['dashes'])==[12,12], (a.type,a.border)\nx=p.get_pixmap().pixel(64,62)\nassert abs(x[1]-127)<12 or x==(255,255,255), x\nprint('ok')", w["d.pdf"]));
+            }
+        }
+
         [Theory, InlineData(0), InlineData(1), InlineData(2), InlineData(3), InlineData(8), InlineData(9), InlineData(10)]
         public void Every_kind_round_trips_on_rotated_and_cropped_pages(int page)
         {

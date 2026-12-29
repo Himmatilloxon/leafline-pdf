@@ -150,7 +150,7 @@ namespace Leafline.App.Tools
             }
             if (!_moved && Math.Abs(e.X - _startClient.X) < 4 && Math.Abs(e.Y - _startClient.Y) < 4) return true;
             _moved = true; var size = Doc.GetPageSize(_page); float dx = hit.Point.X - _start.X, dy = hit.Point.Y - _start.Y;
-            if (_handle >= 0 && _before.Count == 1) _after = new List<PdfAnnotation> { Resize(_before[0], _handle, Geo.Clamp(hit.Point, size), (Control.ModifierKeys & Keys.Shift) != 0) };
+            if (_handle >= 0 && _before.Count == 1) _after = new List<PdfAnnotation> { Resize(_before[0], _handle, Geo.Clamp(hit.Point, size), size, (Control.ModifierKeys & Keys.Shift) != 0) };
             else if (_before.Count > 0)
             {
                 var all = _before.Select(a => a.Bounds).Aggregate(RectangleF.Union);
@@ -167,7 +167,7 @@ namespace Leafline.App.Tools
             switch (k) { case 0: case 4: return Cursors.SizeNWSE; case 2: case 6: return Cursors.SizeNESW; case 1: case 5: return Cursors.SizeNS; default: return Cursors.SizeWE; }
         }
 
-        private static PdfAnnotation Resize(PdfAnnotation a, int h, PointF p, bool keep)
+        private static PdfAnnotation Resize(PdfAnnotation a, int h, PointF p, SizeF page, bool keep)
         {
             if (Geo.IsVertexKind(a.Kind))
             {
@@ -181,7 +181,9 @@ namespace Leafline.App.Tools
             if (h <= 2) t = Math.Min(p.Y, m - min); if (h >= 4 && h <= 6) m = Math.Max(p.Y, t + min);
             if ((keep || a.Kind == AnnotationKind.Stamp) && h % 2 == 0 && b.Width > 0 && b.Height > 0)
             {
-                float s = Math.Max((r - l) / b.Width, (m - t) / b.Height), w = b.Width * s, hh = b.Height * s;
+                float s = Math.Max((r - l) / b.Width, (m - t) / b.Height);
+                s = Math.Min(s, Math.Min((h == 0 || h == 6 ? r : page.Width - l) / b.Width, (h <= 2 ? m : page.Height - t) / b.Height)); // the whole object stays on the page
+                float w = b.Width * s, hh = b.Height * s;
                 if (h == 0 || h == 6) l = r - w; else r = l + w;
                 if (h <= 2) t = m - hh; else m = t + hh;
             }
@@ -212,7 +214,7 @@ namespace Leafline.App.Tools
         public bool DoubleClick(PageHit hit, MouseEventArgs e)
         {
             if (!hit.IsValid || e.Button != MouseButtons.Left) return false;
-            var a = HitTest(Doc, hit.Page, hit.Point, Tol(hit.Page, 4), false); if (a == null || Geo.IsMarkup(a.Kind)) return false;
+            var a = HitTest(Doc, hit.Page, hit.Point, Tol(hit.Page, 4), false); if (a == null) return false;
             _capturing = false; _pressed = null; _sel.Set(a); CommentActions.Open(_host, _view, a); return true;
         }
 

@@ -50,6 +50,28 @@ namespace Leafline.Tests
         }
 
         [Fact]
+        public void Overlay_text_is_kept_and_printed_on_every_page_geometry()
+        {
+            using (var w = new Work())
+            using (var d = PdfEngine.Open(Corpus.File("mixed_geometry.pdf")))
+            {
+                for (int p = 0; p < d.PageCount; p++)
+                    d.Annotations.Add(new PdfAnnotation { Kind = AnnotationKind.Redaction, Page = p, Quads = new[] { new RectangleF(60, 60, 130, 40) }, FillColor = Color.Black, OverlayText = p % 2 == 0 ? "Удалено" : "Exempt b6", OverlayRepeat = p % 2 == 1, TextColor = Color.Yellow, FontSize = 9 });
+                d.SaveCopy(w["m.pdf"]); Shot(d, 0, "overlay-marked");
+                using (var e = PdfEngine.Open(w["m.pdf"])) { var a = e.Annotations.GetPage(1).Single(x => x.Kind == AnnotationKind.Redaction); Assert.Equal("Exempt b6", a.OverlayText); Assert.True(a.OverlayRepeat); Assert.Equal(9, a.FontSize); Assert.Equal(Color.Yellow.ToArgb(), a.TextColor.ToArgb()); }
+                Assert.Contains("/Repeat true", Util.Dump(w["m.pdf"]));
+                d.Annotations.ApplyRedactions();
+                for (int p = 0; p < d.PageCount; p++)
+                {
+                    var hits = d.Text.Search(p % 2 == 0 ? "Удалено" : "Exempt b6", null, p, CancellationToken.None).Where(h => h.Page == p).ToList(); Assert.True(p % 2 == 0 ? hits.Count == 1 : hits.Count > 3, p + ": " + hits.Count);
+                    foreach (var h in hits) Assert.True(RectangleF.Inflate(new RectangleF(60, 60, 130, 40), 1, 1).Contains(h.Rects.Aggregate(RectangleF.Union)), p + " " + h.Rects[0]);
+                    using (var b = d.Page(p, 2)) { Assert.True(Util.Count(b, new Rectangle(120, 120, 260, 80), c => c.R > 180 && c.G > 180 && c.B < 90) > 60); Assert.Equal(0, Util.Count(b, new Rectangle(100, 100, 300, 18), c => c.R > 200 && c.G > 200 && c.B < 90)); } Shot(d, p, "overlay" + p);
+                }
+                d.Save(w["o.pdf"]); Assert.Equal("ok", Util.Py("d=pymupdf.open(f)\nassert 'Удалено' in d[0].get_text() and d[1].get_text().count('Exempt b6')>3\nprint('ok')", w["o.pdf"]));
+            }
+        }
+
+        [Fact]
         public void Text_is_gone_from_every_place()
         {
             using (var w = new Work())

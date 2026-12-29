@@ -101,6 +101,7 @@ namespace Leafline.App.Tools
                         status.DropDownItems.Add(new ToolStripMenuItem(s ?? "None", null, (o, e) => Kit.Try(host, () => CommentActions.SetStatus(view.Document, a, s, host.Settings.UserName))) { Checked = a.ReviewStatus == s });
                     yield return status;
                 }
+                else yield return I("Repeat on Pages…", () => { AnnotationSelection.For(view).Set(a); RedactOps.Repeat(host); }, can);
                 yield return I("Properties…", () => { AnnotationSelection.For(view).Set(a); CommentActions.Properties(host); }, can);
                 yield return new ToolStripMenuItem("Locked", null, (s, e) => Kit.Try(host, () => { var c = Geo.Copy(a); c.Locked = !a.Locked; view.Document.Annotations.Update(c); })) { Checked = a.Locked, Enabled = can };
                 yield return I("Delete", () => { AnnotationSelection.For(view).Set(a); CommentActions.DeleteSelected(host, view); }, edit);

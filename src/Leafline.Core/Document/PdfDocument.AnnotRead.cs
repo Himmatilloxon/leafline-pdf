@@ -122,6 +122,9 @@ namespace Leafline.Core
             };
             var bs = Cos.Dict(d, "BS"); var border = Cos.Nums(d, "Border");
             a.BorderWidth = (float)Math.Max(0, bs != null ? Cos.Num(bs, "W", 1) : border != null && border.Length >= 3 ? border[2] : 1);
+            a.Subject = Cos.Text(d, "Subj");
+            var dash = bs != null ? Cos.Name(bs, "S") == "D" ? Cos.Nums(bs, "D") ?? new[] { 3.0 } : null : Cos.Array(d, "Border") is CosArray ba && ba.Count > 3 ? Cos.Nums(Cos.Resolve(ba[3]) as CosArray) : null;
+            if (dash != null && dash.Length > 0 && dash.All(x => x >= 0) && dash.Sum() > 0) a.Dash = dash.Select(x => (float)x).ToArray();
             a.Color = ReadColor(d, "C") ?? Color.Black;
             a.FillColor = ReadColor(d, "IC");
             switch (a.Kind)
@@ -139,6 +142,11 @@ namespace Leafline.Core
                         }
                     }
                     else a.Quads = new[] { a.Bounds };
+                    if (a.Kind == AnnotationKind.Redaction)
+                    {
+                        a.OverlayText = Cos.Text(d, "OverlayText"); if (a.OverlayText == "") a.OverlayText = null; a.OverlayRepeat = Cos.Get(d, "Repeat") is bool rep && rep;
+                        ParseDa(Cos.Text(d, "DA"), out _, out var os, out var oc, out _); a.TextColor = oc ?? Color.White; a.FontSize = os > 0 ? (float)os : 10;
+                    }
                     break;
                 case AnnotationKind.Ink:
                     var ink = Cos.Array(d, "InkList");
@@ -210,7 +218,7 @@ namespace Leafline.Core
         internal static PdfAnnotation DeepClone(PdfAnnotation a)
         {
             var c = a.Clone();
-            c.Quads = (RectangleF[])a.Quads?.Clone();
+            c.Quads = (RectangleF[])a.Quads?.Clone(); c.Dash = (float[])a.Dash?.Clone();
             c.Strokes = a.Strokes?.Select(s => (PointF[])s.Clone()).ToList();
             return c;
         }

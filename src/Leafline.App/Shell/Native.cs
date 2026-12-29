@@ -9,6 +9,8 @@ namespace Leafline.App
     internal static class Native
     {
         public const int WM_COPYDATA = 0x4A, WM_SETREDRAW = 0xB, WM_MOUSEHWHEEL = 0x20E, EM_SETCUEBANNER = 0x1501, SW_RESTORE = 9;
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadCursor(IntPtr module, IntPtr id);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string name);
         [StructLayout(LayoutKind.Sequential)] public struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
         [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, ref COPYDATASTRUCT l, int flags, int timeout, out IntPtr result);
@@ -44,6 +46,16 @@ namespace Leafline.App
 
     internal static class Ui
     {
+        static Cursor copy;
+        /// <summary>The system's arrow with a plus sign, as shown when files are copied by dragging.</summary>
+        public static Cursor CopyCursor
+        {
+            get
+            {
+                if (copy == null) try { var h = Native.LoadCursor(Native.GetModuleHandle("ole32.dll"), (IntPtr)3); copy = h == IntPtr.Zero ? Cursors.Cross : new Cursor(h); } catch (Exception) { copy = Cursors.Cross; }
+                return copy;
+            }
+        }
         public static int Px(this Control c, int v) => (int)Math.Round(v * c.DeviceDpi / 96.0);
         static readonly object gate = new object(); static readonly List<Action> early = new List<Action>(); static Control window;
         /// <summary>The main window carries messages for controls that have no window handle yet (a pane that was only just created).</summary>

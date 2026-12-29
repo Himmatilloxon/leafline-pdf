@@ -6,12 +6,13 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Leafline.Core.Cos;
+using Leafline.Core.Fonts;
 
 namespace Leafline.Core
 {
     internal sealed partial class PdfDocument
     {
-        private sealed class Mark { public Box Box; public RectangleF Rect; public Color Fill; }
+        private sealed class Mark { public Box Box; public RectangleF Rect; public Color Fill; public PdfAnnotation From; }
 
         private int[] _rasterized = new int[0];
         int[] IPdfAnnotations.LastRasterizedPages => (int[])_rasterized.Clone();
@@ -32,7 +33,7 @@ namespace Leafline.Core
                         var g = Geometry(i); var l = new List<Mark>();
                         foreach (var a in LoadAnnotations(i).Where(a => a.Kind == AnnotationKind.Redaction))
                             foreach (var q in a.Quads != null && a.Quads.Length > 0 ? a.Quads : new[] { a.Bounds })
-                                if (q.Width > 0 && q.Height > 0) l.Add(new Mark { Rect = q, Box = g.ToUserBox(q), Fill = a.FillColor ?? Color.Black });
+                                if (q.Width > 0 && q.Height > 0) l.Add(new Mark { Rect = q, Box = g.ToUserBox(q), Fill = a.FillColor ?? Color.Black, From = a });
                         if (l.Count > 0) work[i] = l;
                     }
                     return 0;
@@ -50,6 +51,19 @@ namespace Leafline.Core
                         foreach (var i in pictures) Edit("", Change(ChangeKind.Page, i), () => MakePicture(i, work[i]));
                         _rasterized = pictures.Distinct().OrderBy(i => i).ToArray();
                         foreach (var i in pictures) if (TextUnder(i, work[i])) throw new PdfException("The content under the marked areas on page " + (i + 1) + " could not be removed completely. Nothing was changed.");
+                        // Last, because the check above must find no text there at all.
+                        var labelled = work.Where(w => w.Value.Any(m => !string.IsNullOrWhiteSpace(m.From.OverlayText))).ToList();
+                        if (labelled.Count > 0) Edit("", Change(ChangeKind.Page, labelled.Select(w => w.Key).ToArray()), () =>
+                        {
+                            var fonts = new FontSet(Cos);
+                            foreach (var w in labelled)
+                            {
+                                var g = Geometry(w.Key); var page = NeedPage(w.Key); var ops = new StringBuilder();
+                                foreach (var m in w.Value) if (Overlay(fonts, m.From, m.Rect.Size, m.From.TextColor) is string t && t != "") ops.Append("q ").Append(M(g.UprightFrame(m.Rect))).Append(t).Append("Q\n");
+                                AddFonts(page, fonts); AddPageContent(page, ops.ToString(), false); Cos.Touch(page);
+                            }
+                            fonts.Finish();
+                        });
                     }
                 }
                 catch (Exception e)

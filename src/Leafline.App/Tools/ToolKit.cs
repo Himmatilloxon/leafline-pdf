@@ -135,6 +135,7 @@ namespace Leafline.App.Tools
         public float Opacity = 1f, Width = 1.5f, FontSize = 12f;
         public string FontName = "Arial";
         public Color TextColor = Color.Black;
+        public float[] Dash; public string Overlay; public bool OverlayRepeat;
 
         public static string KeyFor(AnnotationKind kind) => "style." + kind.ToString().ToLowerInvariant();
 
@@ -142,7 +143,7 @@ namespace Leafline.App.Tools
         {
             var r = Default(key);
             var v = (s.Get(key) ?? "").Split('|');
-            if (v.Length != 7) return r;
+            if (v.Length < 7) return r;
             var ci = CultureInfo.InvariantCulture;
             if (int.TryParse(v[0], NumberStyles.HexNumber, ci, out int c)) r.Color = Color.FromArgb(255, Color.FromArgb(c));
             if (v[1] == "-") r.Fill = null; else if (int.TryParse(v[1], NumberStyles.HexNumber, ci, out c)) r.Fill = Color.FromArgb(255, Color.FromArgb(c));
@@ -151,13 +152,17 @@ namespace Leafline.App.Tools
             if (float.TryParse(v[4], NumberStyles.Float, ci, out f)) r.FontSize = Math.Max(2, Math.Min(300, f));
             if (v[5].Length > 0) r.FontName = v[5];
             if (int.TryParse(v[6], NumberStyles.HexNumber, ci, out c)) r.TextColor = Color.FromArgb(255, Color.FromArgb(c));
+            if (v.Length < 10) return r; // written by an older version
+            var d = v[7].Split(' ').Select(x => float.TryParse(x, NumberStyles.Float, ci, out float n) && n >= 0 ? n : 0).ToArray(); r.Dash = d.Sum() > 0 ? d : null;
+            r.Overlay = v[8].Length == 0 ? null : Uri.UnescapeDataString(v[8]); r.OverlayRepeat = v[9] == "1";
             return r;
         }
         public void Save(AppSettings s, string key)
         {
             var ci = CultureInfo.InvariantCulture;
             s.Set(key, string.Join("|", Color.ToArgb().ToString("X8"), Fill.HasValue ? Fill.Value.ToArgb().ToString("X8") : "-", Opacity.ToString("0.###", ci),
-                Width.ToString("0.###", ci), FontSize.ToString("0.###", ci), FontName.Replace("|", ""), TextColor.ToArgb().ToString("X8")));
+                Width.ToString("0.###", ci), FontSize.ToString("0.###", ci), FontName.Replace("|", ""), TextColor.ToArgb().ToString("X8"),
+                Dash == null ? "" : string.Join(" ", Dash.Select(x => x.ToString("0.###", ci))), Uri.EscapeDataString(Overlay ?? ""), OverlayRepeat ? "1" : "0"));
         }
         private static ToolStyle Default(string key)
         {
@@ -173,17 +178,17 @@ namespace Leafline.App.Tools
                 case "style.fill": r.Width = 0; r.Color = Color.Black; break;
                 case "style.mark": r.Width = 1.8f; r.Color = Color.FromArgb(20, 40, 120); break;
                 case "style.addtext": r.Width = 0; r.Color = Color.Black; break;
-                case "style.redaction": r.Color = Color.Black; r.Fill = Color.Black; break;
+                case "style.redaction": r.Color = Color.Black; r.Fill = Color.Black; r.TextColor = Color.White; r.FontSize = 10; break;
             }
             return r;
         }
         public void ApplyTo(PdfAnnotation a)
         {
-            a.Color = Color; a.FillColor = Fill; a.Opacity = Opacity; a.BorderWidth = Width; a.FontName = FontName; a.FontSize = FontSize; a.TextColor = TextColor;
+            a.Color = Color; a.FillColor = Fill; a.Opacity = Opacity; a.BorderWidth = Width; a.FontName = FontName; a.FontSize = FontSize; a.TextColor = TextColor; a.Dash = (float[])Dash?.Clone(); if (a.Kind == AnnotationKind.Redaction) { a.OverlayText = Overlay; a.OverlayRepeat = OverlayRepeat; }
         }
         public static ToolStyle From(PdfAnnotation a) => new ToolStyle
         {
-            Color = a.Color, Fill = a.FillColor, Opacity = a.Opacity, Width = a.BorderWidth, FontName = a.FontName ?? "Arial", FontSize = a.FontSize, TextColor = a.TextColor
+            Color = a.Color, Fill = a.FillColor, Opacity = a.Opacity, Width = a.BorderWidth, FontName = a.FontName ?? "Arial", FontSize = a.FontSize, TextColor = a.TextColor, Dash = (float[])a.Dash?.Clone(), Overlay = a.OverlayText, OverlayRepeat = a.OverlayRepeat
         };
     }
 
@@ -289,9 +294,11 @@ namespace Leafline.App.Tools
         {
             var old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
             int alpha = (int)(Math.Max(0.15f, a.Opacity) * 255);
-            var r = map(a.Bounds);
+            var r = map(a.Bounds); float unit = Math.Max(0.1f, a.BorderWidth);
             using (var pen = new Pen(Color.FromArgb(alpha, a.Color), Math.Max(1f, a.BorderWidth * Scale(map))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             using (var fill = a.FillColor.HasValue ? new SolidBrush(Color.FromArgb(alpha, a.FillColor.Value)) : null)
+                {
+                if (a.Dash != null && a.Dash.Length > 0 && a.Dash.Length % 2 == 0 && a.Dash.All(x => x > 0)) pen.DashPattern = a.Dash.Select(x => x / unit).ToArray();
                 switch (a.Kind)
                 {
                     case AnnotationKind.Highlight:
@@ -334,11 +341,12 @@ namespace Leafline.App.Tools
                         break;
                     default: Dashed(g, r); break;
                 }
+                }
             g.SmoothingMode = old;
         }
         public static void Head(Graphics g, Pen pen, PointF from, PointF tip)
         {
-            double ang = Math.Atan2(tip.Y - from.Y, tip.X - from.X), len = 6 + pen.Width * 3;
+            double ang = Math.Atan2(tip.Y - from.Y, tip.X - from.X), len = 6 + pen.Width * 3; pen.DashStyle = DashStyle.Solid;
             foreach (var d in new[] { 2.6, -2.6 }) g.DrawLine(pen, tip, new PointF(tip.X + (float)(Math.Cos(ang + d) * len), tip.Y + (float)(Math.Sin(ang + d) * len)));
         }
         public static void Dashed(Graphics g, RectangleF r, Color? color = null)

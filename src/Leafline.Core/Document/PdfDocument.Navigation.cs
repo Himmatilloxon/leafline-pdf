@@ -137,7 +137,7 @@ namespace Leafline.Core
                 var r = new List<PdfBookmark>();
                 while (first is CosRef cr && seen.Add(cr.Num) && seen.Count < 200000 && Cos.Resolve(cr) is CosDict d)
                 {
-                    var b = new PdfBookmark { Title = Clean(Cos.Text(d, "Title")), Open = Cos.Int(d, "Count") > 0, Source = _outlineKey + cr.Num };
+                    var b = new PdfBookmark { Title = Clean(Cos.Text(d, "Title")), Open = Cos.Int(d, "Count") > 0, Source = _outlineKey + cr.Num, Italic = (Cos.Int(d, "F") & 1) != 0, Bold = (Cos.Int(d, "F") & 2) != 0, Color = d.Has("C") ? ReadColor(d, "C") : null };
                     ReadTarget(d, out b.Page, out b.Point, out b.Uri);
                     if (depth < 64) b.Children = Level(d["First"], depth + 1);
                     r.Add(b);
@@ -190,7 +190,7 @@ namespace Leafline.Core
                     int visible = 0; CosDict prev = null; CosRef prevRef = null;
                     foreach (var b in items)
                     {
-                        CosDict old = null; if (b.Source != null && byRef.TryGetValue(b.Source, out old) && !used.Add(old)) old = null;
+                        CosDict old = null; if (b.Source != null && byRef.TryGetValue(b.Source, out old) && !used.Add(old)) old = null; bool known = old != null;
                         if (old == null && special.TryGetValue(Clean(b.Title), out var q)) while (q.Count > 0 && old == null) { old = q.Dequeue(); if (claimed.Contains(old) || !used.Add(old)) old = null; }
                         var d = new CosDict(); bool same = false;
                         if (old != null)
@@ -200,6 +200,9 @@ namespace Leafline.Core
                             same = op == b.Page && (ou ?? "") == (b.Uri ?? "") && Near(ot, b.Point);
                         }
                         if (old == null || Clean(Cos.Text(old, "Title")) != b.Title) d.SetText("Title", b.Title ?? "");
+                        // A list made without references says nothing about styles: what the file has stays.
+                        if (known || b.Bold || b.Italic) { long f = ((long)Cos.Int(d, "F") & ~3L) | (b.Italic ? 1L : 0) | (b.Bold ? 2L : 0); d["F"] = f == 0 ? null : (object)f; }
+                        if (known ? b.Color?.ToArgb() != (old.Has("C") ? ReadColor(old, "C") : null)?.ToArgb() : b.Color != null) d["C"] = b.Color == null ? null : RgbArray(b.Color.Value);
                         var r = Cos.Add(d); d["Parent"] = parentRef;
                         if (same) { d["A"] = old["A"]; d["Dest"] = old["Dest"]; }
                         else if (b.Page >= 0) d["Dest"] = MakeDestination(b.Page, b.Point);
