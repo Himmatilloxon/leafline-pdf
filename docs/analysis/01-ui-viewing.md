@@ -7,7 +7,7 @@ Reference: Adobe Acrobat DC 21.7.20099 (Windows, 32-bit). This is a behaviour sp
 - `obs-static`: a matching component or preference *name* exists in the installation; the behaviour itself is from general knowledge.
 - `known`: general product knowledge, not checked on this machine.
 
-@@STATUS@@
+**Verification status:** live inspection was skipped because the program was reserved for performance measurement for the whole waiting period. There are therefore no `obs-live` rows. Menu names, shortcuts, defaults and dialog contents come from general knowledge of this product generation and should be spot-checked before being used as parity evidence. Acceptance criteria, including all time limits, are our own targets, not measurements of Acrobat.
 
 **Priority**: P0 must, P1 should, P2 nice. "Active document" means the selected tab. Zoom tolerance in tests: ±1 %.
 
@@ -46,7 +46,42 @@ Reference: Adobe Acrobat DC 21.7.20099 (Windows, 32-bit). This is a behaviour sp
 
 Structure for parity. Items marked † belong to another analysis document and are listed only for placement.
 
-@@MENUTREE@@
+Whole tree: `known`, not checked on this machine; order and exact names may differ.
+
+```
+File
+  Open (Ctrl+O) | Reopen files from last session | Create† >
+  Save (Ctrl+S) | Save as (Ctrl+Shift+S) | Save as other† > | Export to† >
+  Protect with password† | Share / send† | Revert | Close (Ctrl+W)
+  Properties (Ctrl+D) | Print† (Ctrl+P) | recent files list | Exit (Ctrl+Q)
+Edit
+  Undo (Ctrl+Z) | Redo (Ctrl+Shift+Z)
+  Cut (Ctrl+X) | Copy (Ctrl+C) | Paste (Ctrl+V) | Delete
+  Select all (Ctrl+A) | Deselect all (Ctrl+Shift+A) | Copy file to clipboard
+  Edit text and images† | Redact† | Take a snapshot | Check spelling† >
+  Find (Ctrl+F) | Advanced search (Ctrl+Shift+F)
+  Protection† > | Accessibility > | Manage tools | Preferences (Ctrl+K)
+View
+  Rotate view >      Clockwise (Ctrl+Shift+Plus), Counterclockwise (Ctrl+Shift+Minus)
+  Page navigation >  First (Home), Previous (Left), Next (Right), Last (End),
+                     Page... (Ctrl+Shift+N), Previous view (Alt+Left), Next view (Alt+Right),
+                     Previous document (Alt+Shift+Left), Next document (Alt+Shift+Right)
+  Page display >     Single page, Enable scrolling, Two page, Two page scrolling,
+                     Show gaps, Show cover page, Automatically scroll (Ctrl+Shift+H)
+  Zoom >             Zoom to (Ctrl+M), Marquee, Dynamic, Actual size (Ctrl+1),
+                     Page level (Ctrl+0), Width (Ctrl+2), Height, Visible (Ctrl+3),
+                     Pan & zoom, Loupe, Reflow (Ctrl+4)
+  Tools† >
+  Show/hide >        Navigation panes > (F4), Tools pane (Shift+F4), Toolbar items >,
+                     Menu bar (F9), Rulers & grids >, Cursor coordinates
+  Display theme >    System, Light, Dark
+  Read mode (Ctrl+H) | Full screen (Ctrl+L) | Tracker† | Read aloud > | Compare files†
+Window
+  New window | Cascade | Tile > | Minimise all | Split | Spreadsheet split | open documents list
+Help
+  Help (F1) | About | Check for updates
+  (Product-specific account, support and repair items: not applicable)
+```
 
 | ID | Feature | Behaviour | Shortcut | Priority | Testable acceptance criterion | Source |
 |---|---|---|---|---|---|---|
@@ -162,7 +197,7 @@ Structure for parity. Items marked † belong to another analysis document and a
 
 ## 9. Shortcut reference
 
-Text boxes take priority over these. All values here are `known`@@SCNOTE@@.
+Text boxes take priority over these. All values here are `known`; none was checked live.
 
 | Group | Shortcuts |
 |---|---|
