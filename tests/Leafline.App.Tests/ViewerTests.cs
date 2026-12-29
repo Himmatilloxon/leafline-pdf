@@ -112,6 +112,21 @@ namespace Leafline.App.Tests
             w.View.GoTo(3); w.View.SetZoom(1.5f); var state = w.View.SaveState(); w.Form.CloseTab(w.Form.Tab); w.Form.OpenFile(Window.Corpus("simple_text.pdf")); Assert.Equal(state, w.View.SaveState());
         });
         [Fact]
+        public void An_empty_print_range_is_an_error() => Window.Run("simple_text.pdf", w =>
+        {
+            using (var d = new PrintDialogEx(w.Form, w.Form.Tab))
+            {
+                System.Collections.Generic.IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(k => new[] { k }.Concat(All(k)));
+                bool Says(string text) => All(d).Any(c => c is Label && c.Text.StartsWith(text)); var range = All(d).Single(c => c.Name == "Range"); var pages = All(d).OfType<ComboBox>().Single(c => c.Items.Contains("Range"));
+                pages.SelectedIndex = 3; Assert.True(Says("Side 1 of")); range.Text = " "; Assert.True(Says("Nothing to print")); Assert.True(Says("Enter the pages to print")); range.Text = "2"; Assert.True(Says("Side 1 of 1"));
+            }
+        });
+        [Fact]
+        public void Status_messages_expire() => Window.Run("simple_text.pdf", w =>
+        {
+            var bar = w.Form.Controls.OfType<StatusStrip>().Single(); w.Form.SetStatus("Hello"); Assert.Equal("Hello", bar.Items["StatusText"].Text); w.Until(() => bar.Items["StatusText"].Text == "", "the message stays", 9000); Assert.Equal("Status bar", bar.AccessibleName); Assert.Equal("Page view", w.View.AccessibleName);
+        });
+        [Fact]
         public void View_rotation_is_not_remembered() => Window.Run("simple_text.pdf", w =>
         {
             w.View.GoTo(2); w.View.ViewRotation = 90; w.Form.CloseTab(w.Form.Tab); w.Form.OpenFile(Window.Corpus("simple_text.pdf")); Assert.Equal(0, w.View.ViewRotation); Assert.Equal(2, w.View.CurrentPage); w.Settle();

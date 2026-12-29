@@ -57,7 +57,7 @@ namespace Leafline.App
 
         internal PdfViewerControl(IPdfDocument doc, MainForm owner)
         {
-            Document = doc; shell = owner; canvas = new CanvasControl(this); Name = "Viewer"; TabStop = false;
+            Document = doc; shell = owner; canvas = new CanvasControl(this); Name = "Viewer"; AccessibleName = "Page view"; TabStop = false;
             SetStyle(ControlStyles.Selectable, false); SetStyle(ControlStyles.ContainerControl, true);
             Controls.Add(canvas); Controls.Add(vbar); Controls.Add(hbar);
             vbar.Scrolled += v => { StopAnimation(); scrollY = v; Scrolled(true); };

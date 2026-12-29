@@ -23,7 +23,7 @@ namespace Leafline.App
 
         public DocumentTab(MainForm owner, IPdfDocument doc, string name)
         {
-            shell = owner; Document = doc; title = name; Name = "DocumentTab"; Dock = DockStyle.Fill;
+            shell = owner; Document = doc; title = name; Name = "DocumentTab"; AccessibleName = "Document " + FileName; Dock = DockStyle.Fill;
             SuspendLayout();
             View = new PdfViewerControl(doc, owner) { Dock = DockStyle.Fill }; Find = new FindBar(owner, this); Nav = new NavigationHost(owner, this);
             Controls.Add(View); Controls.Add(Find); Controls.Add(Nav.Splitter); Controls.Add(Nav.Content); Controls.Add(Nav.Strip);
@@ -106,7 +106,7 @@ namespace Leafline.App
                 last = id; if (remember) shell.Preferences.Set("pane.last", id);
                 if (!Content.Visible) Content.Width = Math.Max(tab.Px(140), Math.Min(tab.Px(500), tab.Px(shell.Preferences.Int("pane.width", 220))));
                 if (!panes.TryGetValue(id, out var c)) { panes[id] = c = Create(id); c.Dock = DockStyle.Fill; Content.Controls.Add(c); c.BringToFront(); Theme.Apply(c); }
-                c.Visible = true; header.Text = All.First(p => p.Id == id).Title;
+                c.Visible = true; header.Text = Content.AccessibleName = All.First(p => p.Id == id).Title;
             }
             Content.Visible = Splitter.Visible = id != ""; foreach (ToolStripButton b in Strip.Items) b.Checked = ((Def)b.Tag).Id == id;
             tab.FixOrder(); tab.ResumeLayout(true); shell.RefreshCommands();

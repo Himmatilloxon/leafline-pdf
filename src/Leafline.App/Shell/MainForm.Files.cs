@@ -183,14 +183,16 @@ namespace Leafline.App
             closing = true; foreach (var t in tabs.Tabs.ToArray()) { Remember(t); DropRecovery(t); } if (session.Length > 0) { Preferences.SetList("session", session); Preferences.Set("session.active", active); }
             SavePlacement(); if (!offscreen) Preferences.Save();
         }
-        protected override void OnFormClosed(FormClosedEventArgs e) { Theme.Changed -= ApplyTheme; recovery?.Dispose(); foreach (var t in tabs.Tabs.ToArray()) { tabs.Tabs.Remove(t); t.Dispose(); } base.OnFormClosed(e); }
+        protected override void OnFormClosed(FormClosedEventArgs e) { Theme.Changed -= ApplyTheme; recovery?.Dispose(); statusTimer.Dispose(); foreach (var t in tabs.Tabs.ToArray()) { tabs.Tabs.Remove(t); t.Dispose(); } base.OnFormClosed(e); }
         internal void ReopenSession() { var active = Preferences.Get("session.active"); foreach (var f in Preferences.List("session")) if (File.Exists(f)) OpenFile(f); int i = tabs.Tabs.FindIndex(t => t.Document.FilePath == active); if (i >= 0) Activate(i); }
 
         // ---------- file changed by another program ----------
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e); var t = Tab; if (t?.Document.FilePath == null || t.FileTime == default || offscreen) return; DateTime now; try { now = File.GetLastWriteTimeUtc(t.Document.FilePath); } catch { return; }
-            if (now == t.FileTime || now.Year < 1700) return; t.FileTime = now; t.ShowBanner("This file was changed by another program." + (t.Document.IsModified ? " Reloading discards your changes." : ""), "Reload", () => Reload(t));
+            if (now == t.FileTime) return; t.FileTime = now;
+            if (now.Year < 1700) { t.ShowBanner("This file was moved, renamed or deleted. It is still open here. Save it to keep a copy.", "Save as…", () => SaveTab(t, true)); return; }
+            t.ShowBanner("This file was changed by another program." + (t.Document.IsModified ? " Reloading discards your changes." : ""), "Reload", () => Reload(t));
         }
 
         // ---------- crash recovery ----------

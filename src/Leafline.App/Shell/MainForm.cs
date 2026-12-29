@@ -33,11 +33,11 @@ namespace Leafline.App
             Ui.SetDispatcher(this); Preferences = settings; offscreen = hidden; Text = "Leafline PDF"; Name = "LeaflineMain"; Icon = Icons.App; Font = SystemFonts.MessageBoxFont; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true;
             StartPosition = FormStartPosition.Manual; SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
             SuspendLayout(); SetCacheLimit(); BuildCommands();
-            body.Dock = DockStyle.Fill; body.Name = "Body"; right.Dock = DockStyle.Right; right.Visible = false; right.Name = "ToolsPane"; rightSplitter.Dock = DockStyle.Right; rightSplitter.Visible = false; rightSplitter.TabStop = false; rightSplitter.AccessibleName = "Tools pane splitter";
+            body.Dock = DockStyle.Fill; body.Name = "Body"; body.AccessibleName = "Document area"; right.Dock = DockStyle.Right; right.Visible = false; right.Name = "ToolsPane"; right.AccessibleName = "Tools pane"; rightSplitter.Dock = DockStyle.Right; rightSplitter.Visible = false; rightSplitter.TabStop = false; rightSplitter.AccessibleName = "Tools pane splitter";
             sideBar.Dock = DockStyle.Top; sideBar.GripStyle = ToolStripGripStyle.Hidden; sideBar.Name = "ToolsPaneTabs"; right.Controls.Add(sideBar);
             rightSplitter.SplitterMoved += (s, e) => Preferences.SetInt("side.width", right.Width * 96 / DeviceDpi);
             tabs.Dock = DockStyle.Top; tabs.Selected += Activate; tabs.CloseClicked += i => CloseTab(tabs.Tabs[i]); tabs.MenuRequested += TabMenu;
-            status.SizingGrip = false; status.Name = "StatusBar"; statusText.Spring = true; statusText.TextAlign = ContentAlignment.MiddleLeft; statusText.Name = "StatusText"; statusInfo.Name = "PageSize"; status.Items.Add(statusText); status.Items.Add(statusInfo); status.Visible = Preferences.Flag("statusbar", true);
+            status.SizingGrip = false; status.Name = "StatusBar"; status.AccessibleName = "Status bar"; statusTimer.Tick += (s, e) => { statusTimer.Stop(); statusText.Text = ""; }; statusText.Spring = true; statusText.TextAlign = ContentAlignment.MiddleLeft; statusText.Name = "StatusText"; statusInfo.Name = "PageSize"; status.Items.Add(statusText); status.Items.Add(statusInfo); status.Visible = Preferences.Flag("statusbar", true);
             Controls.Add(body); Controls.Add(rightSplitter); Controls.Add(right); Controls.Add(groupBar); Controls.Add(toolbar); Controls.Add(tabs); Controls.Add(menu); Controls.Add(status); MainMenuStrip = menu;
             Place(); ApplyMetrics(false); if (!opening) ShowHome(true); ApplyTheme(); ResumeLayout(true); Theme.Changed += ApplyTheme; RefreshNow();
         }
@@ -149,7 +149,9 @@ namespace Leafline.App
         internal bool LeaveModes() { if (fullScreen) { ToggleFullScreen(); return true; } if (readMode) { ToggleReadMode(); return true; } if (Tab?.Find.Visible == true) { Tab.Find.CloseBar(); return true; } return false; }
 
         // ---------- host services ----------
-        public void SetStatus(string text) { if (InvokeRequired) { this.Post(() => SetStatus(text)); return; } text = (text ?? "").Replace("&", "&&"); if (statusText.Text != text) statusText.Text = text; }
+        public void SetStatus(string text) { if (InvokeRequired) { this.Post(() => SetStatus(text)); return; } text = (text ?? "").Replace("&", "&&"); if (statusText.Text != text) statusText.Text = text; statusTimer.Stop(); if (text != "") statusTimer.Start(); }
+        /// <summary>Messages disappear by themselves; the timer runs only while one is shown.</summary>
+        readonly System.Windows.Forms.Timer statusTimer = new System.Windows.Forms.Timer { Interval = 6000 };
         public void ShowError(string message)
         {
             if (InvokeRequired) { this.Post(() => ShowError(message)); return; }

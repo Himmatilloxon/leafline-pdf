@@ -214,7 +214,7 @@ namespace Leafline.App
                 int last = -1; foreach (var c in commands.Where(c => c.ToolbarGroup == open).OrderBy(c => c.Menu).ThenBy(c => c.Order)) { if (last >= 0 && c.Order / 100 != last) groupBar.Items.Add(new ToolStripSeparator()); last = c.Order / 100; groupBar.Items.Add(Button(c)); }
             }
             toolbar.ResumeLayout(true); groupBar.ResumeLayout(true); bool bars = !readMode && !fullScreen && Preferences.Flag("toolbar", true); toolbar.Visible = bars; groupBar.Visible = bars && groupBar.Items.Count > 0; // Control.Visible reads false until the window is shown if (IsHandleCreated) FixOrder();
-            Native.DarkControl(zoomBox.ComboBox, t.Dark); updating = false; UpdateItems(); ViewMoved();
+            Native.DarkControl(zoomBox.ComboBox, t.Dark); ComboPainter.Attach(zoomBox.ComboBox); updating = false; UpdateItems(); ViewMoved();
         }
         static readonly (string, ZoomMode)[] fits = { ("Fit page", ZoomMode.FitPage), ("Fit width", ZoomMode.FitWidth), ("Fit height", ZoomMode.FitHeight), ("Fit visible", ZoomMode.FitVisible) };
         void ApplyZoom(string text)

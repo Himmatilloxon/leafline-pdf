@@ -79,6 +79,7 @@ namespace Leafline.App
             if (m == 5 && sides.SelectedIndex == 0 && canDuplex && duplex.SelectedIndex == 0) duplex.SelectedIndex = 2;
             try
             {
+                if (pages.SelectedIndex == 3 && range.Text.Trim() == "") throw new FormatException("Enter the pages to print, for example 1-3, 5.");
                 int[] which = pages.SelectedIndex == 0 ? Enumerable.Range(0, doc.PageCount).ToArray() : pages.SelectedIndex == 1 ? new[] { tab.View.CurrentPage } : pages.SelectedIndex == 2 ? tab.View.SelectedPages : PageRange.Parse(range.Text, doc.PageCount);
                 var o = new PlanOptions { Pages = PrintPlanner.Select(which, subset.SelectedIndex, reverse.Checked), Mode = m == 4 ? SheetMode.Multiple : m == 5 ? SheetMode.Booklet : SheetMode.Normal, Scaling = m < 4 ? new[] { PageScaling.Fit, PageScaling.Shrink, PageScaling.Actual, PageScaling.Custom }[m] : PageScaling.Fit, CustomScale = (float)custom.Value / 100, Orientation = (SheetOrientation)orientation.SelectedIndex, PerSheet = int.Parse(perSheet.Text), ColumnsFirst = order.SelectedIndex >= 2, ReverseOrder = order.SelectedIndex % 2 == 1, Sides = (BookletSides)sides.SelectedIndex, BindRight = bindRight.Checked, PaperFromPage = fromPage.Checked && m < 4 };
                 sheets = PrintPlanner.Plan(p => tab.View.PageSize(p), paper, printable, o); if (doc.Permissions.HasFlag(PdfPermissions.PrintHighQuality)) note.Text = sheets.Count == 0 ? "No pages match this choice." : "";
