@@ -15,7 +15,7 @@ namespace Leafline.App
 {
     /// <summary>
     /// LeaflinePDF [files...]
-    /// For testers: --screenshot in.pdf out.png [--page n] [--size WxH] [--theme dark] [--pane id] [--zoom percent] [--command id]
+    /// For testers: --screenshot in.pdf out.png [--page n] [--size WxH] [--theme dark] [--pane id] [--zoom percent] [--command id] [--menu Sign]
     ///              --print-file in.pdf out.pdf [--range 1-3] (Microsoft Print to PDF)   --make-icon app.ico   --new-window
     /// </summary>
     static class Program
@@ -46,6 +46,8 @@ namespace Leafline.App
                 if (shot != null) { Capture(form, files[0], args[Array.IndexOf(args, "--screenshot") + 2], Option); return captured ? 0 : 1; }
                 using (new Handoff(form))
                 {
+                    // When the file is ready in time, the window appears with its page instead of flashing the home screen.
+                    if (early != null && !settings.Flag("restoreSession", false)) form.Load += (s, e) => { try { if (early.Wait(200)) form.OpenFile(files[0]); } catch (AggregateException) { /* reported after the window is shown */ } };
                     Trace(form); form.Shown += (s, e) => form.Post(() =>
                     {
                         if (settings.Flag("restoreSession", false)) form.ReopenSession(); foreach (var f in files) form.OpenFile(f);
@@ -87,6 +89,10 @@ namespace Leafline.App
             {
                 bool late = unchecked(Environment.TickCount - start) > 30000; if (phase == 1 && Environment.TickCount - start < 700) return; bool ready = late || ((form.Tab == null || form.Tab.View.IsSettled) && RenderWorker.IsIdle); settled = ready ? settled + 1 : 0; if (settled < 4 && !late) return;
                 if (phase == 0 && option("--command") is string ids) { phase = 1; settled = 0; start = Environment.TickCount; form.Post(() => { foreach (var id in ids.Split(',')) if (!form.Run(id)) Log("Command not available: " + id); }); return; }
+                if (option("--menu") is string name && form.MainMenuStrip.Items["Menu_" + name] is ToolStripMenuItem item)
+                {
+                    timer.Stop(); item.ShowDropDown(); var d = item.DropDown; using (var b = new Bitmap(d.Width, d.Height)) { d.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(output, System.Drawing.Imaging.ImageFormat.Png); } captured = true; item.HideDropDown(); form.Post(form.Close); return;
+                }
                 timer.Stop(); var top = Application.OpenForms.Cast<Form>().Last(); Save(top); if (top != form) { top.Close(); } form.Post(form.Close);
             };
             form.Shown += (s, e) => form.Post(() =>

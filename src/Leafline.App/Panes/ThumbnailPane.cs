@@ -49,7 +49,7 @@ namespace Leafline.App
         void Follow()
         {
             if (!Visible || Count == 0) return; int p = tab.View.CurrentPage; var part = tab.View.VisiblePart(p); if (p == lastPage && part == lastPart) return;
-            if (p != lastPage) { lastPage = p; if (!Focused) { focus = anchor = p; if (selected.Count <= 1) selected.Clear(); } if (!dragging) ScrollIntoView(p); }
+            if (p != lastPage) { lastPage = p; if (!Focused) { focus = anchor = p; if (selected.Count <= 1 && !selected.Contains(p)) selected.Clear(); } if (!dragging) ScrollIntoView(p); }
             lastPart = part; Invalidate();
         }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible) { lastPage = -1; Follow(); Moved(); } else RenderWorker.Submit(this, null); }
@@ -136,6 +136,7 @@ namespace Leafline.App
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if (boxDrag && e.Location == down) Single(downPage); // a plain click on the view box selects the page
             if (e.Button != MouseButtons.Left) return; int at = dropAt; bool was = dragging, box = boxDrag; dragging = boxDrag = false; dropAt = -1; Cursor = Cursors.Default; Invalidate();
             if (box || downPage < 0) return;
             if (was) { if (at >= 0) MovePages(at); return; }

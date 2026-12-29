@@ -36,6 +36,7 @@ namespace Leafline.App.Tests
         public void Settle() => Until(() => View.IsSettled && RenderWorker.IsIdle, "rendering");
 
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+        public void ClickOn(Control c, Point p) { var l = (IntPtr)((p.Y << 16) | p.X); SendMessage(c.Handle, 0x201, (IntPtr)1, l); SendMessage(c.Handle, 0x202, IntPtr.Zero, l); Application.DoEvents(); }
         public void Mouse(int message, PointF p, int buttons = 1) { SendMessage(View.Canvas.Handle, message, (IntPtr)buttons, (IntPtr)(((int)Math.Round(p.Y) << 16) | ((int)Math.Round(p.X) & 0xFFFF))); Application.DoEvents(); }
         public void Down(PointF p) => Mouse(0x201, p); public void Move(PointF p) => Mouse(0x200, p); public void Up(PointF p) => Mouse(0x202, p, 0);
         public void Click(PointF p) { Down(p); Up(p); Application.DoEvents(); }
