@@ -12,7 +12,7 @@ using System.Threading;
 
 namespace Leafline.Core
 {
-    public enum PdfOpenError { FileNotFound, NotAPdf, Corrupt, PasswordRequired, WrongPassword, Unsupported, AccessDenied }
+    public enum PdfOpenError { FileNotFound, NotAPdf, Corrupt, PasswordRequired, WrongPassword, Unsupported, AccessDenied, ProgramFileMissing }
 
     public class PdfException : Exception
     {
@@ -52,6 +52,8 @@ namespace Leafline.Core
         bool IsOwnerUnlocked { get; }            // true when unencrypted or opened with owner password
         PdfPermissions Permissions { get; }      // effective permissions
         bool HasSignatures { get; }
+        /// <summary>The file was damaged and has been repaired in memory; saving writes the repaired version.</summary>
+        bool WasRepaired { get; }
         event EventHandler<DocumentChangedEventArgs> Changed;
 
         SizeF GetPageSize(int page);             // displayed size in points; cheap, must not load the page
@@ -101,8 +103,14 @@ namespace Leafline.Core
         public int JpegQuality { get; set; } = 75;
         public bool FlattenAnnotations { get; set; }
         public bool FlattenForms { get; set; }
-        /// <summary>Strip metadata, attachments, scripts, comments and hidden layers.</summary>
+        /// <summary>Strip metadata, attachments, scripts, comments, hidden layers and everything else a reader does not show.</summary>
         public bool Sanitize { get; set; }
+        /// <summary>Sanitize: keep invisible text. The text layer of a scanned document is of this kind.</summary>
+        public bool KeepHiddenText { get; set; }
+        /// <summary>Sanitize: keep the bookmarks (without scripts).</summary>
+        public bool KeepBookmarks { get; set; }
+        /// <summary>Sanitize: keep replacement and alternative texts for screen readers, and tooltips.</summary>
+        public bool KeepAltText { get; set; }
     }
     public sealed class PdfSecurity
     {
@@ -200,6 +208,11 @@ namespace Leafline.Core
         byte[] GetAttachment(string id);
         void ApplyRedactions();                             // removes the underlying content for every Redaction annotation
         void FlattenAll();
+        /// <summary>Zero-based pages that the last ApplyRedactions had to turn into pictures; empty when there were none.</summary>
+        int[] LastRasterizedPages { get; }
+        /// <summary>Looks for words in everything the document stores: visible and invisible page text, replacement and alternative texts,
+        /// comments, fields, bookmarks, properties and other strings. Ignores case. Page is -1 for places without a page, Context tells where.</summary>
+        IReadOnlyList<SearchHit> FindRemaining(IEnumerable<string> words);
     }
 
     // ---- Forms ----
@@ -261,6 +274,10 @@ namespace Leafline.Core
         public string HeaderLeft, HeaderCenter, HeaderRight, FooterLeft, FooterCenter, FooterRight;
         public float FontSize = 10; public Color Color = Color.Black; public float Margin = 36; public int StartNumber = 1;
         public string BatesPrefix = "", BatesSuffix = ""; public int BatesDigits = 6; public int BatesStart = 1;
+        /// <summary>Optional: what {page} prints, one number per entry of pages, instead of StartNumber and up.</summary>
+        public int[] PageNumbers;
+        /// <summary>Optional: what {pages} prints when greater than 0.</summary>
+        public int PageTotal;
     }
     public sealed class PageObjectInfo
     {
@@ -287,7 +304,10 @@ namespace Leafline.Core
     // ---- Outline, attachments ----
     public sealed class PdfBookmark
     {
-        public string Title; public int Page = -1; public PointF? Point; public string Uri; public bool Open; public List<PdfBookmark> Children = new List<PdfBookmark>();
+        public string Title; public int Page = -1; public PointF? Point; public string Uri; public bool Open;
+        /// <summary>Set by the engine; identifies the stored bookmark. Keep it when editing, so that actions and styles survive. Null for new ones.</summary>
+        public string Source;
+        public List<PdfBookmark> Children = new List<PdfBookmark>();
     }
     public interface IPdfOutline { IReadOnlyList<PdfBookmark> Get(); void Set(IReadOnlyList<PdfBookmark> roots); }
     public sealed class PdfAttachmentInfo { public int Index; public string Name; public long Size; public DateTime? Modified; }

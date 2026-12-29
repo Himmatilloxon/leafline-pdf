@@ -54,7 +54,7 @@ namespace Leafline.Core.Cos
         public int NextNumber => _next;
         public List<int> Numbers() => _xref.Where(e => e.Value != null).Select(e => e.Key).ToList();
         public int ObjectCount => _xref.Count;
-        public bool HasLogChanges => _xref.Values.Any(e => e.LogLength > 0);
+        public bool HasLogChanges => _xref.Values.Any(e => e != null && e.LogLength > 0);       // null: a freed object
 
         // ------------------------------------------------------------ opening
 

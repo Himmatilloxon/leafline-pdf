@@ -58,6 +58,17 @@ namespace Leafline.Tests
         }
 
         [Fact]
+        public void Header_numbers_can_be_given()
+        {
+            using (var d = PdfEngine.Open(Corpus.File("simple_text.pdf")))
+            {
+                var o = new HeaderFooterOptions { FooterCenter = "Nr {page} von {pages}", PageNumbers = new[] { 7, 42 }, PageTotal = 99 };
+                Assert.Throws<PdfException>(() => d.Content.AddHeaderFooter(new[] { 0, 1, 2 }, o)); Assert.False(d.IsModified);
+                d.Content.AddHeaderFooter(new[] { 3, 1 }, o); Assert.Contains("Nr 7 von 99", d.Text.GetText(3)); Assert.Contains("Nr 42 von 99", d.Text.GetText(1)); Assert.DoesNotContain("von", d.Text.GetText(0));
+            }
+        }
+
+        [Fact]
         public void Editing_one_run_leaves_the_rest_in_place()
         {
             using (var w = new Work())

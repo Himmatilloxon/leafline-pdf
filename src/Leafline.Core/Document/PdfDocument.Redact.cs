@@ -13,6 +13,9 @@ namespace Leafline.Core
     {
         private sealed class Mark { public Box Box; public RectangleF Rect; public Color Fill; }
 
+        private int[] _rasterized = new int[0];
+        int[] IPdfAnnotations.LastRasterizedPages => (int[])_rasterized.Clone();
+
         void IPdfAnnotations.ApplyRedactions()
         {
             Require(PdfPermissions.Modify, "removing content");
@@ -20,7 +23,7 @@ namespace Leafline.Core
             {
                 CheckOpen();
                 if (_groupDepth > 0) throw new PdfException("Finish the current change before applying redactions.");
-                var work = new SortedDictionary<int, List<Mark>>();
+                _rasterized = new int[0]; var work = new SortedDictionary<int, List<Mark>>();
                 Read(() =>
                 {
                     for (int i = 0, n = AllPages().Count; i < n; i++)
@@ -45,12 +48,14 @@ namespace Leafline.Core
                         // Trust nothing: read the result back through the renderer.
                         foreach (var w in work) if (!pictures.Contains(w.Key) && TextUnder(w.Key, w.Value)) pictures.Add(w.Key);
                         foreach (var i in pictures) Edit("", Change(ChangeKind.Page, i), () => MakePicture(i, work[i]));
+                        _rasterized = pictures.Distinct().OrderBy(i => i).ToArray();
                         foreach (var i in pictures) if (TextUnder(i, work[i])) throw new PdfException("The content under the marked areas on page " + (i + 1) + " could not be removed completely. Nothing was changed.");
                     }
                 }
                 catch (Exception e)
                 {
                     // Either everything is gone or nothing was touched.
+                    _rasterized = new int[0];
                     if (_undo.Count > undo) { Undo(); _redo.Clear(); _redo.AddRange(redo); }
                     _forceFull = full; _redacted = was;
                     if (e is PdfException) throw;
@@ -66,7 +71,7 @@ namespace Leafline.Core
         {
             var page = NeedPage(index); bool sure = true;
             var r = new Redactor(this, marks.Select(m => m.Box));
-            try { r.RunPage(index); sure = !r.Unsure; }
+            try { r.RunPage(index); sure = !r.Unsure && !r.Incomplete; }
             catch (Exception e) when (e is CosDamagedException || e is InvalidOperationException || e is ArgumentException || e is OverflowException || e is NullReferenceException) { sure = false; }
             removed.AddRange(r.Removed.Split('\n'));
 

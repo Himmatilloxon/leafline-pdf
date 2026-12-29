@@ -48,8 +48,8 @@ namespace Leafline.Core.Native
                 if (LoadLibraryExW(p, IntPtr.Zero, 8) != IntPtr.Zero) { found = true; error = 0; break; }
                 error = Marshal.GetLastWin32Error();
             }
-            if (!found) throw new PdfException("The PDF component (" + arch + "\\pdfium.dll) is missing. Please reinstall the program.");
-            if (error != 0) throw new PdfException("The PDF component could not be loaded (error " + error + ").");
+            if (!found) throw new PdfOpenException(PdfOpenError.ProgramFileMissing, "A program file is missing: " + arch + "\\pdfium.dll. Please install Leafline PDF again.");
+            if (error != 0) throw new PdfOpenException(PdfOpenError.ProgramFileMissing, "The program file " + arch + "\\pdfium.dll " + (error == 193 ? "is damaged or made for another type of Windows" : "could not be loaded (error " + error + ")") + ". Please install Leafline PDF again.");
             FPDF_InitLibrary();
             _ready = true;
         }

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Leafline.Core.Cos;
 using Leafline.Core.Native;
@@ -15,7 +16,8 @@ namespace Leafline.Core
                 CheckOpen();
                 path = Path.GetFullPath(path);
                 CheckOptions(options);
-                CosRevision rev = null;
+                CosRevision rev = null, tree = SoundTree(options);
+                if (tree != null) Record("Repair pages", tree, new[] { Change(ChangeKind.Structure) });
                 try
                 {
                     rev = Transform(options, null, CancellationToken.None);
@@ -45,14 +47,26 @@ namespace Leafline.Core
             {
                 CheckOpen();
                 CheckOptions(options);
-                CosRevision rev = null;
+                CosRevision rev = null, tree = SoundTree(options);
                 try
                 {
                     rev = Transform(options, progress, ct);
                     WriteAtomic(Path.GetFullPath(path), options, OutputCrypt(options), progress, ct);
                 }
-                finally { if (rev != null) { Cos.Apply(rev, true); Invalidate(); } }
+                finally { if (rev != null) Cos.Apply(rev, true); if (tree != null) Cos.Apply(tree, true); if (rev != null || tree != null) Invalidate(); }
             }
+        }
+
+        /// <summary>
+        /// The page tree may claim another number of pages than it has, for example after damage. A rewrite would then not pass its
+        /// check, so the tree is put right first. Null when it is fine or when the file is only copied or extended.
+        /// </summary>
+        private CosRevision SoundTree(PdfSaveOptions o)
+        {
+            if (!Cos.HasLogChanges && !_forceFull && o == null || AllPages().Count == PageCount) return null;
+            if (_signedBase && !_forceFull && o == null && DetectSignatures()) return null;
+            if (_groupDepth > 0) throw new PdfException("Finish the current change before saving.");
+            FlattenTree(AllPages().ToList()); var r = Cos.Commit(); Invalidate(); return r;
         }
 
         private bool _securityChanged, _redacted;
@@ -81,6 +95,7 @@ namespace Leafline.Core
             bool full = _forceFull || crypt != Cos.Crypt || o != null && (o.Sanitize || o.ReduceSize || o.FlattenForms || o.FlattenAnnotations);
             try
             {
+                int pages = PageCount;
                 using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536))
                 {
                     if (!full && !Cos.HasLogChanges) Store.CopyTo(0, Store.BaseLength, f);
@@ -88,7 +103,7 @@ namespace Leafline.Core
                     else CosWriter.WriteFull(Cos, f, crypt, _fileId, o != null && o.ReduceSize, progress, ct);
                     f.Flush(true);
                 }
-                Verify(temp, o);
+                Verify(temp, o, pages);
                 ct.ThrowIfCancellationRequested();
                 Replace(temp, path);
             }
@@ -115,7 +130,7 @@ namespace Leafline.Core
         }
 
         /// <summary>Reads the written file back before it replaces anything.</summary>
-        private void Verify(string file, PdfSaveOptions o)
+        private void Verify(string file, PdfSaveOptions o, int pages)
         {
             string pw = o?.Security != null ? (string.IsNullOrEmpty(o.Security.UserPassword) ? o.Security.OwnerPassword : o.Security.UserPassword)
                 : o != null && o.RemoveSecurity ? null : _securityChanged ? _savePassword : _password;
@@ -124,7 +139,7 @@ namespace Leafline.Core
             {
                 var n = NativeDoc.Load(s, pw, out uint err);
                 if (n == null) throw new PdfException("The saved file failed its check (" + err + "). The original was not changed.");
-                try { if (Pdfium.FPDF_GetPageCount(n.Handle) != AllPages().Count) throw new PdfException("The saved file failed its check (page count). The original was not changed."); }
+                try { if (Pdfium.FPDF_GetPageCount(n.Handle) != pages) throw new PdfException("The saved file failed its check (page count). The original was not changed."); }
                 finally { n.Dispose(); }
             }
         }
