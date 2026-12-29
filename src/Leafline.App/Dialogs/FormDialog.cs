@@ -38,7 +38,7 @@ namespace Leafline.App.Dialogs
 
         private T Add<T>(string label, T c, bool stretch = true) where T : Control
         {
-            c.Name = "Field_" + new string((label ?? c.Text ?? "").Where(char.IsLetterOrDigit).ToArray()); if (string.IsNullOrEmpty(c.AccessibleName)) c.AccessibleName = label ?? c.Text;
+            if (string.IsNullOrEmpty(c.Name)) c.Name = "Field_" + new string((label ?? c.Text ?? "").Where(char.IsLetterOrDigit).ToArray()); if (string.IsNullOrEmpty(c.AccessibleName)) c.AccessibleName = label ?? c.Text;
             c.Margin = new Padding(3, 4, 3, 4); if (stretch) c.Dock = DockStyle.Top; else c.Anchor = AnchorStyles.Left;
             if (label != null)
             {
@@ -131,7 +131,7 @@ namespace Leafline.App.Dialogs
         public PagesBox(IPdfDocument doc, IDocumentView view, string initial) : this(doc.PageCount, view?.CurrentPage ?? 0, view?.SelectedPages, initial) { }
         public PagesBox(int count, int current, int[] selected, string initial)
         {
-            _count = count; _current = current; _selected = selected ?? new int[0];
+            _count = count; _current = current; _selected = selected ?? new int[0]; MinimumSize = new Size(0, 27);
             AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; ColumnCount = 2; ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _box.Items.Add("All pages"); _box.Items.Add("Current page"); if (_selected.Length > 1) _box.Items.Add("Selected pages"); _box.Items.Add("Odd pages"); _box.Items.Add("Even pages");
             _box.Dock = DockStyle.Fill; _box.Margin = new Padding(0, 0, 4, 0); _box.Name = "PageRange"; _box.AccessibleName = "Pages. Choose, or type a range such as 1-3, 5, 8-"; _box.MinimumSize = new Size(180, 0);

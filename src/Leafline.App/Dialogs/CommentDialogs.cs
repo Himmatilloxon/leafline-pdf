@@ -43,7 +43,7 @@ namespace Leafline.App.Dialogs
                 if (!stampOnly) Color = d.Colour(text ? "Border colour" : "Colour", s.Color);
                 if (text || Any(AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Polygon)) Fill = d.Colour("Fill", s.Fill, true);
                 if (text || Any(AnnotationKind.Ink, AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Line, AnnotationKind.Arrow, AnnotationKind.Polygon, AnnotationKind.PolyLine)) Width = d.Number("Line thickness (pt)", s.Width, 0, 50, 1, 0.5);
-                if (text) { TextColor = d.Colour("Text colour", s.TextColor); Font = d.Choice("Font", InPlaceEditor.Families, Array.FindIndex(InPlaceEditor.Families, f => string.Equals(f, s.FontName, StringComparison.OrdinalIgnoreCase))); Size = d.Number("Font size", s.FontSize, 2, 300, 1, 1); }
+                if (text) { TextColor = d.Colour("Text colour", s.TextColor); Font = d.Choice("Font", InPlaceEditor.Families, Array.IndexOf(InPlaceEditor.Families, InPlaceEditor.FamilyFor(s.FontName))); Size = d.Number("Font size", s.FontSize, 2, 300, 1, 1); }
                 if (!kinds.All(k => k == AnnotationKind.Redaction)) Opacity = d.Number("Opacity (%)", Math.Round(s.Opacity * 100), 5, 100, 0, 5);
             }
             public void Apply(PdfAnnotation a)

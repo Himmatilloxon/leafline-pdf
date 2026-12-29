@@ -108,7 +108,7 @@ namespace Leafline.App.Tools
         }
         public static void Move(IAppHost h, int[] sel, IWin32Window owner)
         {
-            var doc = h.Document; using (var d = new FormDialog(h, "Move pages", "Move")) { var pages = d.Pages(doc, h.View, Range(doc, sel)); var w = Place(d, doc, new int[0]); if (d.Run(owner)) doc.Pages.Move(pages.GetSet(), w.Index); }
+            var doc = h.Document; using (var d = new FormDialog(h, "Move pages", "Move")) { var pages = d.Pages(doc, h.View, Range(doc, sel)); var w = Place(d, doc, new[] { doc.PageCount - 1 }); if (d.Run(owner)) doc.Pages.Move(pages.GetSet(), w.Index); }
         }
         public static void Delete(IAppHost h, int[] sel, IWin32Window owner)
         {

@@ -31,6 +31,14 @@ namespace Leafline.App.Tools
             }
         }
 
+        /// <summary>Installed family for a font name from a PDF, for example Helvetica-Bold or ABCDEF+TimesNewRomanPSMT.</summary>
+        public static string FamilyFor(string name)
+        {
+            string N(string s) => (s ?? "").Replace(" ", "").Replace("-", "").ToLowerInvariant(); var n = N(name); int plus = n.IndexOf('+'); if (plus == 6) n = n.Substring(7);
+            var hit = Families.FirstOrDefault(f => N(f) == n) ?? Families.Where(f => n.StartsWith(N(f), StringComparison.Ordinal)).OrderByDescending(f => f.Length).FirstOrDefault();
+            if (hit != null) return hit; return n.StartsWith("times", StringComparison.Ordinal) ? "Times New Roman" : n.StartsWith("courier", StringComparison.Ordinal) ? "Courier New" : "Arial";
+        }
+
         public static void Open(IDocumentView view, int page, RectangleF box, string text, ToolStyle style, bool grow, bool fontBar, Action<string, RectangleF, ToolStyle> commit, Action closed = null)
         {
             CommitActive();
@@ -49,7 +57,7 @@ namespace Leafline.App.Tools
             Controls.Add(_text);
             _bar.Visible = fontBar; _bar.WrapContents = false; _bar.AutoSize = true; _bar.AutoSizeMode = AutoSizeMode.GrowAndShrink; _bar.BackColor = SystemColors.Control; _bar.ForeColor = SystemColors.ControlText;
             _font.DropDownStyle = ComboBoxStyle.DropDownList; _font.Name = "EditorFont"; _font.AccessibleName = "Font"; _font.Width = LogicalToDeviceUnits(150); _font.Items.AddRange(Families);
-            _font.SelectedItem = Families.FirstOrDefault(f => string.Equals(f, style.FontName, StringComparison.OrdinalIgnoreCase)) ?? Families.FirstOrDefault(f => f == "Arial");
+            _font.SelectedItem = FamilyFor(style.FontName);
             _size.Name = "EditorSize"; _size.AccessibleName = "Font size"; _size.DecimalPlaces = 1; _size.Minimum = 2; _size.Maximum = 300; _size.Width = LogicalToDeviceUnits(58);
             _size.Value = (decimal)Math.Max(2, Math.Min(300, style.FontSize));
             _color.Name = "EditorColour"; _color.AccessibleName = "Text colour"; _color.Width = LogicalToDeviceUnits(28); _color.Height = _size.Height + 2; _color.FlatStyle = FlatStyle.Flat; _color.BackColor = style.TextColor;

@@ -86,7 +86,7 @@ namespace Leafline.App.Tools
         }
         public override bool DoubleClick(PageHit hit, MouseEventArgs e)
         {
-            Dragging = false; if (_obj == null || _obj.IsImage) return true; var o = _obj; var style = new ToolStyle { FontName = InPlaceEditor.Families.FirstOrDefault(f => (o.FontName ?? "").Replace(" ", "").IndexOf(f.Replace(" ", ""), StringComparison.OrdinalIgnoreCase) >= 0) ?? "Arial", FontSize = o.FontSize > 0 ? o.FontSize : o.Bounds.Height * 0.8f, TextColor = o.Color, Fill = Color.White };
+            Dragging = false; if (_obj == null || _obj.IsImage) return true; var o = _obj; var style = new ToolStyle { FontName = InPlaceEditor.FamilyFor(o.FontName), FontSize = o.FontSize > 0 ? o.FontSize : o.Bounds.Height * 0.8f, TextColor = o.Color, Fill = Color.White };
             InPlaceEditor.Open(View, o.Page, o.Bounds, o.Text, style, true, false, (text, r, s) => { text = text.Replace("\n", " "); if (text == o.Text) return; _obj = null; Kit.Try(Host, () => { if (text.Trim().Length == 0) Doc.Content.DeleteObject(o); else Doc.Content.SetObjectText(o, text); }); Repaint(); }); return true;
         }
         public override bool KeyDown(KeyEventArgs e)
@@ -172,7 +172,7 @@ namespace Leafline.App.Tools
 
         public static void HeaderFooter(IAppHost h, bool bates)
         {
-            var doc = h.Document; var s = h.Settings; string Get(string k, string f) => bates ? f : s.Get("hf." + k, f); using (var d = new FormDialog(h, bates ? "Bates numbering" : "Header and footer", "Add"))
+            var doc = h.Document; var s = h.Settings; string title = doc.GetMetadata()?.Title ?? ""; string Get(string k, string f) => bates ? f : s.Get("hf." + k, f); using (var d = new FormDialog(h, bates ? "Bates numbering" : "Header and footer", "Add"))
             {
                 TextBox prefix = null, suffix = null; NumericUpDown digits = null, bstart = null; if (bates) { prefix = d.Field("Prefix", ""); suffix = d.Field("Suffix", ""); digits = d.Number("Digits", 6, 1, 15); bstart = d.Number("First number", 1, 0, 999999999); }
                 var names = new[] { "Header left", "Header centre", "Header right", "Footer left", "Footer centre", "Footer right" }; var keys = new[] { "hl", "hc", "hr", "fl", "fc", "fr" }; var t = new TextBox[6]; TextBox lastBox = null;
@@ -180,7 +180,7 @@ namespace Leafline.App.Tools
                 var tokens = new FlowLayoutPanel { AutoSize = true }; foreach (var tk in new[] { "{page}", "{pages}", "{date}", "{title}", "{file}" }.Concat(bates ? new[] { "{bates}" } : new string[0])) { var b = new Button { Text = tk, AutoSize = true, Margin = new Padding(0, 0, 4, 0), Name = "Token" + tk.Trim('{', '}'), AccessibleName = "Insert " + tk, AutoSizeMode = AutoSizeMode.GrowAndShrink }; b.Click += (o, e) => { var x = lastBox ?? t[4]; x.SelectedText = tk; x.Focus(); }; tokens.Controls.Add(b); }
                 d.Custom("Insert", tokens); var size = d.Number("Font size", 10, 4, 72, 1); var color = d.Colour("Colour", Color.Black); var margin = d.Number("Distance from edge (pt)", 28, 5, 200); var start = d.Number("First page number", 1, 0, 99999); var pages = d.Pages(doc, h.View);
                 d.Check(() => t.All(x => x.Text.Trim().Length == 0) ? "Type at least one header or footer text." : bates && !t.Any(x => x.Text.Contains("{bates}")) ? "Put {bates} into one of the fields." : null);
-                string Sub(string x) => x.Replace("{page}", start.Value.ToString()).Replace("{pages}", doc.PageCount.ToString()).Replace("{date}", DateTime.Now.ToString("d")).Replace("{title}", doc.GetMetadata()?.Title ?? "").Replace("{file}", Kit.BaseName(doc)).Replace("{bates}", bates ? prefix.Text + ((long)bstart.Value).ToString("D" + (int)digits.Value) + suffix.Text : "");
+                string Sub(string x) => x.Replace("{page}", start.Value.ToString()).Replace("{pages}", doc.PageCount.ToString()).Replace("{date}", DateTime.Now.ToString("d")).Replace("{title}", title).Replace("{file}", Kit.BaseName(doc)).Replace("{bates}", bates ? prefix.Text + ((long)bstart.Value).ToString("D" + (int)digits.Value) + suffix.Text : "");
                 var prev = d.Side(new PagePreview(doc, h.View.CurrentPage, (g, sz) =>
                 {
                     using (var f = new Font("Arial", (float)size.Value, GraphicsUnit.Pixel)) using (var b = new SolidBrush(color.Color)) for (int i = 0; i < 6; i++) { if (t[i].Text.Length == 0) continue; var x = Sub(t[i].Text); var m = g.MeasureString(x, f); float mr = (float)margin.Value; g.DrawString(x, f, b, i % 3 == 0 ? mr : i % 3 == 1 ? (sz.Width - m.Width) / 2 : sz.Width - mr - m.Width, i < 3 ? mr : sz.Height - mr - m.Height); }
