@@ -80,6 +80,18 @@ namespace Leafline.App.Tests
         });
 
         [Fact]
+        public void BookmarksKeepValidReferencesAfterEveryEdit() => Window.Run("bookmarks_nested.pdf", w =>
+        {
+            var tab = w.Form.Tab; tab.Nav.Show("bookmarks"); var tree = Find<TreeView>(w.Form, "BookmarkTree"); w.Until(() => tree.Nodes.Count > 0, "bookmarks");
+            var pane = tree.Parent; var store = pane.GetType().GetMethod("Store", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            for (int n = 0; n < 3; n++)
+            {
+                var b = (PdfBookmark)tree.Nodes[0].Tag; b.Title = "Renamed " + n; store.Invoke(pane, null); Application.DoEvents();
+                var now = tab.Document.Outline.Get()[0]; Assert.Equal("Renamed " + n, now.Title); Assert.Equal(now.Source, ((PdfBookmark)tree.Nodes[0].Tag).Source);
+            }
+        });
+
+        [Fact]
         public void RecognisingAgainReplacesTheTextLayer()
         {
             using (var d = PdfEngine.CreateBlank(new SizeF(595, 842)))
