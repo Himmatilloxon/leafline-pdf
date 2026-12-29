@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Leafline.Core;
+
+namespace Leafline.App
+{
+    partial class MainForm
+    {
+        readonly List<string> closed = new List<string>(); bool closing; Timer recovery;
+
+        // ---------- open ----------
+        internal void OpenWithDialog()
+        {
+            using (var d = new OpenFileDialog { Title = "Open PDF", Filter = "PDF files (*.pdf)|*.pdf|All files (*.*)|*.*", Multiselect = true })
+            {
+                if (Document?.FilePath != null) d.InitialDirectory = Path.GetDirectoryName(Document.FilePath);
+                if (d.ShowDialog(this) == DialogResult.OK) foreach (var f in d.FileNames) OpenFile(f);
+            }
+        }
+        public void OpenFile(string path) => Open(path, null);
+        /// <summary>Opening already started by Program, in parallel with building the window.</summary>
+        internal Task<IPdfDocument> Early; internal string EarlyPath;
+
+        internal bool Open(string path, string state)
+        {
+            try { path = Path.GetFullPath(path); } catch (Exception e) { ShowError(e.Message); return false; }
+            int i = tabs.Tabs.FindIndex(t => string.Equals(t.Document.FilePath, path, StringComparison.OrdinalIgnoreCase)); if (i >= 0) { Activate(i); return true; }
+            var doc = Load(path); if (doc == null) return false;
+            Preferences.AddRecent(path); var tab = AddTab(doc, Path.GetFileName(path));
+            tab.View.LoadState(state ?? (Preferences.Flag("restoreView", true) ? Preferences.LastView(path) : null)); Announce(tab); return true;
+        }
+        IPdfDocument Load(string path)
+        {
+            string password = null; var early = path == EarlyPath ? Early : null; Early = null;
+            while (true)
+            {
+                try
+                {
+                    IPdfDocument doc = null; string pw = password;
+                    if (!RunWithProgress("Opening " + Path.GetFileName(path), (p, ct) => { doc = early != null ? early.GetAwaiter().GetResult() : PdfEngine.Open(path, pw); if (ct.IsCancellationRequested) { doc.Dispose(); ct.ThrowIfCancellationRequested(); } })) return null;
+                    return doc;
+                }
+                catch (PdfOpenException e) when (e.Error == PdfOpenError.PasswordRequired || e.Error == PdfOpenError.WrongPassword)
+                {
+                    early = null; if (offscreen) { ShowError(e.Message); return null; }
+                    using (var d = new PasswordDialog(Path.GetFileName(path), e.Error == PdfOpenError.WrongPassword || password != null)) { if (d.ShowDialog(this) != DialogResult.OK) return null; password = d.Password; }
+                }
+                catch (PdfOpenException e)
+                {
+                    if (e.Error == PdfOpenError.FileNotFound && Preferences.Recent.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (!offscreen && MessageBox.Show(this, "The file was not found:\n" + path + "\n\nRemove it from the recent files?", "Leafline PDF", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) { Preferences.RemoveRecent(path); home?.RefreshList(); }
+                    }
+                    else ShowError(Path.GetFileName(path) + "\n\n" + e.Message);
+                    return null;
+                }
+                catch (Exception e) { ShowError(Path.GetFileName(path) + " could not be opened.\n\n" + e.Message); return null; }
+            }
+        }
+        public void OpenDocument(IPdfDocument doc, string title) { AddTab(doc, title); }
+        DocumentTab AddTab(IPdfDocument doc, string title)
+        {
+            var t = new DocumentTab(this, doc, title) { Visible = false }; Theme.Apply(t); t.Nav.ApplyTheme(); t.BackColor = Theme.Current.Window; body.Controls.Add(t); tabs.Tabs.Add(t);
+            t.View.SetInitial((PageArrangement)Preferences.Int("arrangement", 1), Preferences.Flag("cover", false), (ZoomMode)Preferences.Int("zoomMode", (int)ZoomMode.FitWidth), Preferences.Int("zoom", 100) / 100f); t.View.ColorMode = (PageColorMode)Preferences.Int("pageColors", 0);
+            t.View.ViewChanged += () => { if (t == Tab) ViewMoved(); }; t.View.SelectionChanged += () => { if (t == Tab) RefreshCommands(); }; t.View.ToolChanged += (s, e) => { if (t == Tab) { RefreshCommands(); SetStatus(t.View.Tool?.Name ?? ""); } };
+            if (readMode || fullScreen) t.Nav.SetVisible(false); Activate(tabs.Tabs.Count - 1); t.View.ActivateDefaultTool();
+            if (Preferences.Flag("openPane", false)) t.Nav.Show(Preferences.Get("pane.last", "pages")); return t;
+        }
+        /// <summary>Things worth knowing about a file that was just opened. Read off the UI thread, after the first page.</summary>
+        void Announce(DocumentTab t)
+        {
+            var doc = t.Document; Task.Run(() =>
+            {
+                try
+                {
+                    bool signed = doc.HasSignatures, form = doc.Forms.HasForm, xfa = form && doc.Forms.HasXfa, locked = doc.IsEncrypted && !doc.IsOwnerUnlocked && doc.Permissions != PdfPermissions.All, files = doc.Attachments.Get().Count > 0;
+                    t.Post(() =>
+                    {
+                        if (signed) t.ShowBanner("This document has a digital signature.", "Show signatures", () => t.Nav.Show("signatures")); else if (xfa) t.ShowBanner("This form uses a format (XFA) that is only partly supported."); else if (locked) t.ShowBanner("Some actions are restricted by the author of this document.", "Details", () => Run("file.properties"));
+                        else if (form && (doc.Permissions & PdfPermissions.FillForms) != 0) t.ShowBanner("This document contains a form. Click a field to fill it in.");
+                        if (files && t.Nav.Open == "" && !readMode && !fullScreen && Preferences.Flag("openAttachments", true)) t.Nav.Show("attachments"); RefreshCommands();
+                    });
+                }
+                catch (Exception e) { Debug.WriteLine(e); }
+            });
+        }
+
+        // ---------- save ----------
+        internal bool SaveTab(DocumentTab t, bool ask)
+        {
+            t.View.CommitEditor(); var doc = t.Document; string path = doc.FilePath;
+            if (ask || path == null || IsTemporary(path) || IsReadOnly(path)) { path = AskSavePath(t, path == null || IsTemporary(path) ? t.FileName : path, "Save as"); if (path == null) return false; }
+            else if (doc.HasSignatures && doc.IsModified && !t.SignatureAccepted && MessageBox.Show(this, "Saving will make the digital signature in this file invalid. Save anyway?", "Signed document", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return false;
+            if (!ask && !File.Exists(path) && !Directory.Exists(Path.GetDirectoryName(path))) { ShowError("The folder no longer exists. Choose another place."); return SaveTab(t, true); }
+            try
+            {
+                if (!RunWithProgress("Saving " + Path.GetFileName(path), (p, ct) => doc.Save(path))) return false;
+                t.TouchFile(); DropRecovery(t); Preferences.AddRecent(path); UpdateTitle(); RefreshCommands(); SetStatus("Saved " + path); return true;
+            }
+            catch (Exception e) { ShowError("The file was not saved. Your changes are still open and the file on disk is untouched.\n\n" + e.Message); return false; }
+        }
+        static bool IsReadOnly(string p) { try { return File.Exists(p) && (File.GetAttributes(p) & FileAttributes.ReadOnly) != 0; } catch { return false; } }
+        static bool IsTemporary(string p) => p.StartsWith(Path.Combine(Path.GetTempPath(), "LeaflinePDF"), StringComparison.OrdinalIgnoreCase) || p.StartsWith(RecoveryFolder, StringComparison.OrdinalIgnoreCase);
+        string AskSavePath(DocumentTab t, string suggestion, string title)
+        {
+            using (var d = new SaveFileDialog { Title = title, Filter = "PDF files (*.pdf)|*.pdf", DefaultExt = "pdf", AddExtension = true, OverwritePrompt = true, FileName = Path.GetFileName(suggestion) })
+            {
+                if (Path.IsPathRooted(suggestion)) d.InitialDirectory = Path.GetDirectoryName(suggestion); if (d.ShowDialog(this) != DialogResult.OK) return null;
+                if (tabs.Tabs.Any(o => o != t && string.Equals(o.Document.FilePath, d.FileName, StringComparison.OrdinalIgnoreCase))) { ShowError("That file is open in another tab. Close it first or choose another name."); return null; }
+                return d.FileName;
+            }
+        }
+        void SaveCopy()
+        {
+            Tab.View.CommitEditor(); var doc = Tab.Document; var name = Path.GetFileNameWithoutExtension(Tab.FileName) + " (copy).pdf"; var path = AskSavePath(null, doc.FilePath == null ? name : Path.Combine(Path.GetDirectoryName(doc.FilePath), name), "Save a copy"); if (path == null) return;
+            if (RunWithProgress("Saving a copy", (p, ct) => doc.SaveCopy(path, null, p, ct))) SetStatus("Copy saved to " + path);
+        }
+        void Revert()
+        {
+            var t = Tab; if (t.Document.FilePath == null || MessageBox.Show(this, "Discard all changes since the last save?", "Revert", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; Reload(t);
+        }
+        void Reload(DocumentTab t)
+        {
+            var path = t.Document.FilePath; var state = t.View.SaveState(); int index = tabs.Tabs.IndexOf(t); var pane = t.Nav.Open; Remove(t); if (!Open(path, state)) return;
+            var n = Tab; tabs.Tabs.Remove(n); tabs.Tabs.Insert(Math.Min(index, tabs.Tabs.Count), n); tabs.Active = tabs.Tabs.IndexOf(n); if (pane != "") n.Nav.Show(pane);
+        }
+
+        // ---------- close ----------
+        internal bool CloseTab(DocumentTab t)
+        {
+            t.View.CommitEditor();
+            if (t.Document.IsModified)
+            {
+                Activate(tabs.Tabs.IndexOf(t)); var r = offscreen ? DialogResult.No : MessageBox.Show(this, "Save changes to “" + t.FileName + "”?", "Leafline PDF", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (r == DialogResult.Cancel || (r == DialogResult.Yes && !SaveTab(t, false))) return false;
+            }
+            Remove(t); return true;
+        }
+        void Remove(DocumentTab t)
+        {
+            var path = t.Document.FilePath; if (fullScreen && t == Tab) ToggleFullScreen(); Remember(t); if (path != null) { closed.Remove(path); closed.Add(path); } DropRecovery(t);
+            int i = tabs.Tabs.IndexOf(t); bool was = t == Tab; tabs.Tabs.RemoveAt(i);
+            if (was) { if (!closing) Activate(Math.Min(i, tabs.Tabs.Count - 1)); else { Tab = null; } } else tabs.Active = Tab == null ? -1 : tabs.Tabs.IndexOf(Tab);
+            body.Controls.Remove(t); t.Dispose();
+        }
+        void Remember(DocumentTab t) { if (t.Document.FilePath != null && !IsTemporary(t.Document.FilePath)) Preferences.SetLastView(t.Document.FilePath, t.View.SaveState()); }
+        void ReopenClosed() { if (closed.Count == 0) return; var p = closed[closed.Count - 1]; closed.RemoveAt(closed.Count - 1); OpenFile(p); }
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e); if (e.Cancel || closing) return; if (fullScreen) ToggleFullScreen();
+            if (e.CloseReason == CloseReason.UserClosing && tabs.Tabs.Count > 1 && !offscreen && Preferences.Flag("confirmCloseTabs", true) && !ConfirmDialog.Ask(this, "Close all " + tabs.Tabs.Count + " open documents?", "Close all", "Do not ask again", () => Preferences.SetFlag("confirmCloseTabs", false))) { e.Cancel = true; return; }
+            var session = tabs.Tabs.Select(t => t.Document.FilePath).Where(p => p != null && !IsTemporary(p)).ToArray(); var active = Tab?.Document.FilePath;
+            foreach (var t in tabs.Tabs.ToArray()) if (t.Document.IsModified && !CloseTab(t)) { e.Cancel = true; return; }
+            closing = true; foreach (var t in tabs.Tabs.ToArray()) { Remember(t); DropRecovery(t); } if (session.Length > 0) { Preferences.SetList("session", session); Preferences.Set("session.active", active); }
+            SavePlacement(); Preferences.Save();
+        }
+        protected override void OnFormClosed(FormClosedEventArgs e) { Theme.Changed -= ApplyTheme; recovery?.Dispose(); foreach (var t in tabs.Tabs.ToArray()) { tabs.Tabs.Remove(t); t.Dispose(); } base.OnFormClosed(e); }
+        internal void ReopenSession() { var active = Preferences.Get("session.active"); foreach (var f in Preferences.List("session")) if (File.Exists(f)) OpenFile(f); int i = tabs.Tabs.FindIndex(t => t.Document.FilePath == active); if (i >= 0) Activate(i); }
+
+        // ---------- file changed by another program ----------
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e); var t = Tab; if (t?.Document.FilePath == null || t.FileTime == default || offscreen) return; DateTime now; try { now = File.GetLastWriteTimeUtc(t.Document.FilePath); } catch { return; }
+            if (now == t.FileTime || now.Year < 1700) return; t.FileTime = now; t.ShowBanner("This file was changed by another program." + (t.Document.IsModified ? " Reloading discards your changes." : ""), "Reload", () => Reload(t));
+        }
+
+        // ---------- crash recovery ----------
+        static readonly string RecoveryFolder = Path.Combine(FileSettings.Folder, "recovery"); bool savingRecovery;
+        void ScheduleRecovery()
+        {
+            if (offscreen || !tabs.Tabs.Any(t => t.Document.IsModified) || !Preferences.Flag("autosave", true)) return;
+            if (recovery == null) { recovery = new Timer(); recovery.Tick += (s, e) => { recovery.Stop(); SaveRecovery(); }; }
+            if (!recovery.Enabled) { recovery.Interval = Math.Max(1, Preferences.Int("autosaveMinutes", 3)) * 60000; recovery.Start(); }
+        }
+        void SaveRecovery()
+        {
+            if (savingRecovery) return; var work = tabs.Tabs.Where(t => t.Document.IsModified).ToArray(); if (work.Length == 0) return; savingRecovery = true;
+            Task.Run(() =>
+            {
+                foreach (var t in work)
+                    try
+                    {
+                        Directory.CreateDirectory(RecoveryFolder); var f = t.RecoveryFile ?? Path.Combine(RecoveryFolder, Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".pdf"); t.Document.SaveCopy(f + ".tmp"); File.Delete(f); File.Move(f + ".tmp", f);
+                        File.WriteAllText(f + ".txt", t.Document.FilePath ?? t.FileName); t.RecoveryFile = f;
+                    }
+                    catch (Exception e) { Debug.WriteLine(e); }
+                this.Post(() => { savingRecovery = false; foreach (var t in work) if (t.IsDisposed || !t.Document.IsModified) DropRecovery(t); });
+            });
+        }
+        static void DropRecovery(DocumentTab t) { var f = t.RecoveryFile; t.RecoveryFile = null; if (f != null) Discard(f); }
+        /// <summary>The engine may hold the file for a moment after its tab was closed.</summary>
+        static void Discard(string f) => Task.Run(async () => { for (int i = 0; i < 20; i++) try { File.Delete(f); File.Delete(f + ".txt"); return; } catch { await Task.Delay(250); } });
+        internal void OfferRecovery()
+        {
+            string[] files; try { files = Directory.Exists(RecoveryFolder) ? Directory.GetFiles(RecoveryFolder, "*.pdf").Where(f => !IsRunning(Path.GetFileName(f).Split('-')[0])).ToArray() : new string[0]; } catch { return; } if (files.Length == 0) return;
+            string Origin(string f) { try { return File.ReadAllText(f + ".txt"); } catch { return "Untitled"; } }
+            var answer = MessageBox.Show(this, "Leafline PDF did not close normally. Unsaved changes were kept for:\n\n" + string.Join("\n", files.Take(8).Select(f => "• " + Path.GetFileName(Origin(f)))) + "\n\nOpen the recovered copies? The original files were not changed.", "Recover documents", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            foreach (var f in files)
+            {
+                if (answer == DialogResult.Yes) { var doc = Load(f); if (doc != null) { var t = AddTab(doc, "Recovered - " + Path.GetFileName(Origin(f))); t.ShowBanner("Recovered copy of " + Path.GetFileName(Origin(f)) + ". Save it to keep it.", "Save as…", () => SaveTab(t, true)); t.RecoveryFile = f; continue; } }
+                Discard(f);
+            }
+        }
+        static bool IsRunning(string pid) { try { using (var p = Process.GetProcessById(int.Parse(pid))) return p.ProcessName.StartsWith("Leafline", StringComparison.OrdinalIgnoreCase); } catch { return false; } }
+    }
+}

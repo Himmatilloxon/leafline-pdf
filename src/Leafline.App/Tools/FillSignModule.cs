@@ -85,7 +85,7 @@ namespace Leafline.App.Tools
     internal static class SignatureStore
     {
         private static readonly byte[] Entropy = System.Text.Encoding.ASCII.GetBytes("Leafline.Signature.v1");
-        internal static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Leafline PDF", "signatures");
+        internal static string Folder = Path.Combine(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LEAFLINE_DATA")) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Leafline PDF") : FileSettings.Folder, "signatures");
         public static List<KeyValuePair<string, SignatureData>> Load(bool initials)
         {
             var r = new List<KeyValuePair<string, SignatureData>>(); if (!Directory.Exists(Folder)) return r;

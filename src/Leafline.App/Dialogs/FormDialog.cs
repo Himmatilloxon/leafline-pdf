@@ -99,7 +99,7 @@ namespace Leafline.App.Dialogs
             _error.Text = msg ?? ""; _ok.Enabled = msg == null; Edited?.Invoke();
         }
         protected override void OnLoad(EventArgs e) { Prepare(); base.OnLoad(e); }
-        private void Prepare() { if (_ready) return; foreach (Control c in _grid.Controls) Hook(c); _ready = true; Revalidate(); }
+        private void Prepare() { if (_ready) return; foreach (Control c in _grid.Controls) Hook(c); Theme.Apply(this); if (Theme.Current.Dark) _error.ForeColor = Color.FromArgb(255, 140, 130); _ready = true; Revalidate(); }
         public bool Run(IWin32Window owner = null) { ResumeLayout(true); return ShowDialog(owner ?? Host.Window) == DialogResult.OK; }
     }
 
@@ -136,7 +136,7 @@ namespace Leafline.App.Dialogs
             _box.Items.Add("All pages"); _box.Items.Add("Current page"); if (_selected.Length > 1) _box.Items.Add("Selected pages"); _box.Items.Add("Odd pages"); _box.Items.Add("Even pages");
             _box.Dock = DockStyle.Fill; _box.Margin = new Padding(0, 0, 4, 0); _box.Name = "PageRange"; _box.AccessibleName = "Pages. Choose, or type a range such as 1-3, 5, 8-"; _box.MinimumSize = new Size(180, 0);
             _box.Text = initial == "Selected pages" && _selected.Length < 2 ? "Current page" : initial;
-            _hint.AutoSize = true; _hint.Text = "of " + count + "   e.g. 1-3, 5, 8-"; _hint.Margin = new Padding(0, 5, 0, 0); _hint.ForeColor = SystemColors.GrayText;
+            _hint.AutoSize = true; _hint.Text = "of " + count + "   e.g. 1-3, 5, 8-"; _hint.Margin = new Padding(0, 5, 0, 0); _hint.HandleCreated += (s, e) => _hint.ForeColor = Theme.Current.SubtleText;
             Controls.Add(_box, 0, 0); Controls.Add(_hint, 1, 0);
         }
         /// <summary>Zero-based pages in the order typed. Throws FormatException.</summary>
@@ -162,7 +162,7 @@ namespace Leafline.App.Dialogs
         public ColorBox(Color? value, bool allowNone)
         {
             AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; WrapContents = false; _c = value ?? Color.White;
-            _b.Size = new Size(56, 25); _b.FlatStyle = FlatStyle.Flat; _b.Margin = new Padding(0, 0, 8, 0); _b.Name = "ColourButton"; _b.BackColor = _c; _b.AccessibleName = "Choose colour";
+            _b.Size = new Size(56, 25); _b.FlatStyle = FlatStyle.Flat; _b.Margin = new Padding(0, 0, 8, 0); _b.Name = "ColourButton"; _b.Tag = "notheme"; _b.BackColor = _c; _b.AccessibleName = "Choose colour";
             _b.Click += (s, e) => { using (var d = new ColorDialog { Color = _c, FullOpen = true }) if (d.ShowDialog(FindForm()) == DialogResult.OK) { _c = d.Color; _b.BackColor = _c; if (_none != null) _none.Checked = false; ValueChanged?.Invoke(this, EventArgs.Empty); } };
             Controls.Add(_b);
             if (allowNone) { _none = new CheckBox { Text = "None", AutoSize = true, Checked = !value.HasValue, Name = "NoColour", Margin = new Padding(0, 4, 0, 0) }; _none.CheckedChanged += (s, e) => ValueChanged?.Invoke(this, EventArgs.Empty); Controls.Add(_none); }

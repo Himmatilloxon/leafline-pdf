@@ -167,9 +167,9 @@ namespace Leafline.App.Tools
             Name = "NotePopup"; Text = Kit.Describe(a.Kind); AccessibleName = "Comment text";
             var head = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 24, Padding = new Padding(6, 5, 6, 0), AutoEllipsis = true, UseMnemonic = false, Text = (string.IsNullOrEmpty(a.Author) ? "No author" : a.Author) + (a.Modified.HasValue ? "   " + a.Modified.Value.ToString("g") : "") };
             _text.Dock = DockStyle.Fill; _text.Multiline = true; _text.AcceptsReturn = true; _text.ScrollBars = ScrollBars.Vertical; _text.BorderStyle = BorderStyle.None; _text.Name = "NoteText"; _text.AccessibleName = "Comment text";
-            _text.BackColor = Color.FromArgb(255, 252, 232); _text.ForeColor = Color.Black; _text.Text = (a.Contents ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
+            _text.BackColor = Color.FromArgb(255, 252, 232); _text.ForeColor = Color.Black; _text.Tag = "notheme"; _text.Text = (a.Contents ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
             _text.ReadOnly = a.Locked || (doc.Permissions & PdfPermissions.Annotate) == 0;
-            Controls.Add(_text); Controls.Add(head);
+            Controls.Add(_text); Controls.Add(head); Theme.Apply(this);
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {

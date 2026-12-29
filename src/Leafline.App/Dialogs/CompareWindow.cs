@@ -44,7 +44,7 @@ namespace Leafline.App.Dialogs
             _l = new Side(Color.FromArgb(90, 230, 60, 60)) { Dock = DockStyle.Fill, AccessibleName = "Old page", Name = "OldPage" }; _r = new Side(Color.FromArgb(90, 40, 170, 80)) { Dock = DockStyle.Fill, AccessibleName = "New page", Name = "NewPage" };
             _l.Moved += () => _r.Follow(_l); _r.Moved += () => _l.Follow(_r); t.Controls.Add(_list, 0, 1); t.Controls.Add(_l, 1, 1); t.Controls.Add(_r, 2, 1); Controls.Add(t);
             _list.SelectedIndexChanged += (s, e) => { if (_list.SelectedIndex < 0) return; var x = _d[_list.SelectedIndex]; _l.Show(a, x.PageA, x.RectsA); _r.Show(b, x.PageB, x.RectsB); };
-            Shown += (s, e) => _list.SelectedIndex = 0; KeyPreview = true; KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+            Shown += (s, e) => _list.SelectedIndex = 0; Theme.Apply(this); _l.BackColor = _r.BackColor = Theme.Current.Canvas; KeyPreview = true; KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
         }
 
         private sealed class Side : ScrollableControl
@@ -69,7 +69,7 @@ namespace Leafline.App.Dialogs
             }
             protected override void OnPaint(PaintEventArgs e)
             {
-                var g = e.Graphics; if (_page < 0) { TextRenderer.DrawText(g, "No matching page", Font, ClientRectangle, Color.White); return; }
+                var g = e.Graphics; if (_page < 0) { TextRenderer.DrawText(g, "No matching page", Font, ClientRectangle, Theme.Current.Text); return; }
                 var s = _doc.GetPageSize(_page); float k = _w / s.Width; g.TranslateTransform(6, 6 + AutoScrollPosition.Y); g.FillRectangle(Brushes.White, 0, 0, _w, s.Height * k); if (_bmp != null) g.DrawImage(_bmp, 0, 0, _bmp.Width, _bmp.Height);
                 using (var b = new SolidBrush(_c)) foreach (var r in _marks ?? new RectangleF[0]) g.FillRectangle(b, r.X * k - 1, r.Y * k - 1, r.Width * k + 2, r.Height * k + 2);
             }

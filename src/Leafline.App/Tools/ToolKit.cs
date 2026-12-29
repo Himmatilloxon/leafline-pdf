@@ -31,6 +31,7 @@ namespace Leafline.App.Tools
         /// <summary>Asks once per document before an edit that will invalidate an existing certificate signature.</summary>
         public static bool ConfirmSigned(IAppHost host)
         {
+            if (host is MainForm shell) return shell.ConfirmSignatureChange();
             var doc = host.Document;
             if (doc == null || !doc.HasSignatures || SignedOk.TryGetValue(doc, out _)) return true;
             if (MessageBox.Show(host.Window, "This document has a digital signature. Changing and saving it will make the signature invalid.\n\n" +
