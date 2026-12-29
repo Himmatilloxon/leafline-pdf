@@ -8,8 +8,6 @@ namespace Leafline.App
             "Leafline PDF uses these components.\n\n" +
             "PDFium - Copyright 2014 The PDFium Authors. BSD 3-Clause and Apache 2.0 licences. PDFium contains code from FreeType (portions of this software are copyright The FreeType Project, www.freetype.org), libjpeg-turbo, OpenJPEG, Little CMS, zlib, libpng, Anti-Grain Geometry 2.3, ICU and Abseil under their own permissive licences.\n\n" + Bsd +
             "\n\nPDFium binaries for Windows - Copyright (c) Benoit Blanchon. MIT licence.\n\n" +
-            "PDFsharp 6.2 - Copyright (c) empira Software GmbH, Troisdorf (Cologne Area), Germany. MIT licence.\n\n" +
-            "Microsoft.Extensions.Logging.Abstractions, Microsoft.Extensions.DependencyInjection.Abstractions, System.Security.Cryptography.Pkcs and the .NET support libraries they need - Copyright (c) .NET Foundation and Contributors. MIT licence.\n\n" +
             "MIT licence\n\n" + Mit;
     }
 }

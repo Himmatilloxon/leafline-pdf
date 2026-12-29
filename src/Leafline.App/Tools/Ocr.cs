@@ -11,8 +11,6 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Leafline.App.Dialogs;
 using Leafline.Core;
-using PdfSharp.Pdf;
-using PdfSharp.Pdf.IO;
 
 namespace Leafline.App.Tools
 {
@@ -65,25 +63,25 @@ namespace Leafline.App.Tools
         {
             var doc = h.Document; var langs = Languages();
             if (langs.Count == 0) { Kit.Info(h, "Recognise text", "Text recognition is not available on this PC. Add a language with \"Optical character recognition\" in Windows Settings > Time & language > Language & region."); return; }
-            if (doc.IsEncrypted && !doc.IsOwnerUnlocked) { Kit.Info(h, "Recognise text", "This document is protected. Open it with its owner password first."); return; }
+            if ((doc.Permissions & PdfPermissions.Modify) == 0) { Kit.Info(h, "Recognise text", "This document does not allow changes."); return; }
+            if (!Kit.ConfirmSigned(h)) return;
             using (var d = new FormDialog(h, "Recognise text (OCR)", "Start"))
             {
                 var cur = h.Settings.Get("ocr.lang") ?? System.Globalization.CultureInfo.CurrentUICulture.Name;
                 var l = d.Choice("Language of the text", langs.Select(x => x.Value), Math.Max(0, langs.FindIndex(x => x.Key == cur))); var pages = d.Pages(doc, h.View);
-                var mode = d.Choice("Result", new[] { "Searchable PDF (looks the same)", "Text to copy" }); var skip = d.Tick("Skip pages that already have text", true);
-                d.Note("Recognition runs on this PC with the engine built into Windows; nothing is sent anywhere. Results depend on the quality of the scan and may contain errors. More languages can be added in Windows Settings." + (doc.IsEncrypted ? " The searchable copy will not be password protected." : ""));
+                var mode = d.Choice("Result", new[] { "Make this document searchable (looks the same)", "Text to copy" }); var skip = d.Tick("Skip pages that already have text", true);
+                d.Note("Recognition runs on this PC with the engine built into Windows; nothing is sent anywhere. Results depend on the quality of the scan and may contain errors. More languages can be added in Windows Settings.");
                 if (!d.Run()) return;
                 var lang = langs[l.SelectedIndex].Key; h.Settings.Set("ocr.lang", lang); var todo = pages.GetSet().Where(p => !skip.Checked || (doc.Text.GetText(p) ?? "").Trim().Length < 3).ToArray();
                 if (todo.Length == 0) { Kit.Info(h, "Recognise text", "All these pages already have text."); return; }
-                bool pdf = mode.SelectedIndex == 0; string path = null;
-                if (pdf) { path = Kit.AskSave(h, "Save searchable copy", Kit.PdfFilter, Kit.BaseName(doc) + "_ocr.pdf"); if (path == null) return; Kit.RequireOtherFile(path, doc); }
+                bool pdf = mode.SelectedIndex == 0;
                 var found = new Dictionary<int, List<List<Word>>>();
                 if (!h.RunWithProgress("Recognising text", (p, ct) =>
                 {
                     for (int i = 0; i < todo.Length; i++) { ct.ThrowIfCancellationRequested(); found[todo[i]] = ReadPage(doc, todo[i], lang, ct); p.Report((i + 1.0) / (todo.Length + 1)); }
-                    if (pdf) WriteLayer(doc, path, found);
+                    
                 })) return;
-                int n = found.Values.Sum(x => x.Sum(y => y.Count)); if (pdf) { h.OpenFile(path); h.SetStatus(n + " words recognised."); return; }
+                int n = found.Values.Sum(x => x.Sum(y => y.Count)); if (pdf) { WriteLayer(doc, found); h.SetStatus(n + " words recognised. Save the document to keep them."); return; }
                 var sb = new StringBuilder(); foreach (var kv in found.OrderBy(k => k.Key)) { foreach (var line in kv.Value) sb.AppendLine(string.Join(" ", line.Select(w => w.Text))); sb.AppendLine(); }
                 using (var r = new FormDialog(h, "Recognised text", "Copy all"))
                 {
@@ -102,71 +100,16 @@ namespace Leafline.App.Tools
             }
         }
 
-        private const string CMap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n" +
-            "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfrange\n<0000> <FFFF> <0000>\nendbfrange\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend";
-
-        /// <summary>Adds invisible text (render mode 3) with a font that has no glyphs, only a map from codes to Unicode, so any script works.</summary>
-        internal static void WriteLayer(IPdfDocument doc, string output, Dictionary<int, List<List<Word>>> pages)
+        /// <summary>Puts the recognised words on the pages as invisible text; one undo step.</summary>
+        internal static void WriteLayer(IPdfDocument doc, Dictionary<int, List<List<Word>>> pages)
         {
-            var temp = Path.Combine(Path.GetTempPath(), "leafline-" + Guid.NewGuid().ToString("N") + ".pdf");
-            try
-            {
-                doc.SaveCopy(temp, new PdfSaveOptions { RemoveSecurity = true });
-                using (var pdf = PdfReader.Open(temp, PdfDocumentOpenMode.Modify))
-                {
-                    var font = InvisibleFont(pdf);
-                    foreach (var kv in pages)
+            using (doc.BeginEdit("Recognise text"))
+                foreach (var kv in pages)
+                    doc.Content.AddHiddenText(kv.Key, kv.Value.SelectMany(line =>
                     {
-                        if (kv.Value.Count == 0) continue;
-                        var page = pdf.Pages[kv.Key]; var res = page.Elements.GetDictionary("/Resources"); if (res == null) { res = new PdfDictionary(pdf); page.Elements["/Resources"] = res; }
-                        var fonts = res.Elements.GetDictionary("/Font"); if (fonts == null) { fonts = new PdfDictionary(pdf); res.Elements["/Font"] = fonts; }
-                        string name = "/LeafOcr"; while (fonts.Elements.ContainsKey(name)) name += "x"; fonts.Elements.SetReference(name, font);
-                        page.Contents.PrependContent().CreateStream(Encoding.ASCII.GetBytes("q\n")); page.Contents.AppendContent().CreateStream(Encoding.ASCII.GetBytes("\nQ\n" + Layer(page, name, kv.Value)));
-                    }
-                    pdf.Save(output);
-                }
-            }
-            finally { try { File.Delete(temp); } catch (IOException) { } }
-        }
-
-        private static PdfDictionary InvisibleFont(PdfDocument pdf)
-        {
-            var map = new PdfDictionary(pdf); map.CreateStream(Encoding.ASCII.GetBytes(CMap)); pdf.Internals.AddObject(map);
-            var info = new PdfDictionary(pdf); info.Elements.SetString("/Registry", "Adobe"); info.Elements.SetString("/Ordering", "Identity"); info.Elements.SetInteger("/Supplement", 0);
-            var desc = new PdfDictionary(pdf); desc.Elements.SetName("/Type", "/FontDescriptor"); desc.Elements.SetName("/FontName", "/LeaflineInvisible"); desc.Elements.SetInteger("/Flags", 4);
-            desc.Elements["/FontBBox"] = new PdfArray(pdf, new PdfInteger(0), new PdfInteger(-200), new PdfInteger(500), new PdfInteger(800));
-            foreach (var kv in new Dictionary<string, int> { ["/ItalicAngle"] = 0, ["/Ascent"] = 800, ["/Descent"] = -200, ["/CapHeight"] = 700, ["/StemV"] = 80 }) desc.Elements.SetInteger(kv.Key, kv.Value);
-            pdf.Internals.AddObject(desc);
-            var cid = new PdfDictionary(pdf); cid.Elements.SetName("/Type", "/Font"); cid.Elements.SetName("/Subtype", "/CIDFontType2"); cid.Elements.SetName("/BaseFont", "/LeaflineInvisible"); cid.Elements["/CIDSystemInfo"] = info;
-            cid.Elements.SetReference("/FontDescriptor", desc); cid.Elements.SetInteger("/DW", 500); cid.Elements.SetName("/CIDToGIDMap", "/Identity"); pdf.Internals.AddObject(cid);
-            var font = new PdfDictionary(pdf); font.Elements.SetName("/Type", "/Font"); font.Elements.SetName("/Subtype", "/Type0"); font.Elements.SetName("/BaseFont", "/LeaflineInvisible"); font.Elements.SetName("/Encoding", "/Identity-H");
-            font.Elements["/DescendantFonts"] = new PdfArray(pdf, cid.Reference); font.Elements.SetReference("/ToUnicode", map); pdf.Internals.AddObject(font); return font;
-        }
-
-        private static string Layer(PdfPage page, string font, List<List<Word>> lines)
-        {
-            var ci = System.Globalization.CultureInfo.InvariantCulture; var box = page.Elements.ContainsKey("/CropBox") ? page.CropBox : page.MediaBox;
-            double x1 = Math.Min(box.X1, box.X2), y1 = Math.Min(box.Y1, box.Y2), x2 = Math.Max(box.X1, box.X2), y2 = Math.Max(box.Y1, box.Y2); int rot = ((page.Rotate % 360) + 360) % 360; var sb = new StringBuilder("q BT 3 Tr\n");
-            foreach (var line in lines)
-            {
-                float top = line.Min(w => w.Box.Top), bottom = line.Max(w => w.Box.Bottom), size = Math.Max(1, bottom - top), y = bottom - size * 0.2f;
-                foreach (var w in line)
-                {
-                    double ux, uy, c = 0, s = 0; float x = w.Box.X; if (w.Text.Length == 0) continue;
-                    switch (rot)
-                    {
-                        case 90: ux = x1 + y; uy = y1 + x; s = 1; break;
-                        case 180: ux = x2 - x; uy = y1 + y; c = -1; break;
-                        case 270: ux = x2 - y; uy = y2 - x; s = -1; break;
-                        default: ux = x1 + x; uy = y2 - y; c = 1; break;
-                    }
-                    double scale = w.Box.Width / (w.Text.Length * 0.5 * size) * 100;
-                    sb.AppendFormat(ci, "{0} {1:0.###} Tf {2:0.##} Tz {3:0} {4:0} {5:0} {3:0} {6:0.##} {7:0.##} Tm <", font, size, scale, c, s, -s, ux, uy);
-                    foreach (var ch in w.Text + " ") sb.Append(((int)ch).ToString("X4"));
-                    sb.Append("> Tj\n");
-                }
-            }
-            return sb.Append("ET Q\n").ToString();
+                        float top = line.Min(w => w.Box.Top), size = Math.Max(1, line.Max(w => w.Box.Bottom) - top);
+                        return line.Select(w => new HiddenWord { Text = w.Text, Box = new RectangleF(w.Box.X, top, w.Box.Width, size) });
+                    }).ToList());
         }
     }
 }

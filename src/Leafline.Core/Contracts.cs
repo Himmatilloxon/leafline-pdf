@@ -267,6 +267,7 @@ namespace Leafline.Core
         public int Page; public int ObjectIndex; public bool IsImage; public RectangleF Bounds; public string Text;
         public string FontName; public float FontSize; public Color Color;
     }
+    public sealed class HiddenWord { public string Text; public RectangleF Box; }
     public interface IPdfContent
     {
         void AddText(int page, RectangleF box, string text, string fontName, float fontSize, Color color); // embeds a font when non-Latin
@@ -279,6 +280,8 @@ namespace Leafline.Core
         void AddHeaderFooter(int[] pages, HeaderFooterOptions options);
         void SetBackground(int[] pages, Color color);
         IReadOnlyList<Bitmap> ExtractImages(int page);
+        /// <summary>Adds invisible, searchable text over a scanned page. Any script works.</summary>
+        void AddHiddenText(int page, IReadOnlyList<HiddenWord> words);
     }
 
     // ---- Outline, attachments ----

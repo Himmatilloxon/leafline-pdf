@@ -223,6 +223,43 @@ namespace Leafline.Core
             });
         }
 
+        void IPdfContent.AddHiddenText(int page, IReadOnlyList<HiddenWord> words)
+        {
+            Require(PdfPermissions.Modify, "adding text"); CheckPage(page);
+            var list = (words ?? new HiddenWord[0]).Where(w => !string.IsNullOrEmpty(w.Text) && w.Box.Width > 0 && w.Box.Height > 0).ToList(); if (list.Count == 0) return;
+            Edit("Recognise text", Change(ChangeKind.Page, page), () =>
+            {
+                var p = NeedPage(page); var font = OcrFont(); var g = Geometry(page);
+                string name = null; var fonts = OwnCategory(OwnResources(p), "Font");
+                foreach (var kv in fonts.Items) if (kv.Value is CosRef r && r.Num == font.Num) name = kv.Key;
+                if (name == null) { name = AddResource(OwnResources(p), "Font", font, "LFo"); Cos.Touch(p); }
+                var o = new StringBuilder();
+                foreach (var w in list)
+                {
+                    double size = w.Box.Height, scale = w.Box.Width / (w.Text.Length * 0.5 * size) * 100; // every code is 500/1000 wide
+                    o.Append("q ").Append(M(g.UprightFrame(w.Box))).Append("BT 3 Tr /").Append(name).Append(' ').Append(Mx.N(Math.Round(size, 3))).Append(" Tf ").Append(Mx.N(Math.Round(scale, 3))).Append(" Tz 0 ").Append(Mx.N(Math.Round(size * 0.2, 3))).Append(" Td <");
+                    foreach (var c in w.Text + " ") o.Append(((int)c).ToString("X4"));
+                    o.Append("> Tj ET Q\n");
+                }
+                AddPageContent(p, o.ToString(), false);
+            });
+        }
+        private const string OcrFontName = "LeaflineInvisible";
+        /// <summary>A font without glyphs whose codes are UTF-16 units; shared by all pages.</summary>
+        private CosRef OcrFont()
+        {
+            for (int i = 0; i < PageCount; i++)
+                if (Cos.Resolve(NeedPage(i)["Resources"]) is CosDict res && Cos.Resolve(res["Font"]) is CosDict all)
+                    foreach (var kv in all.Items) if (kv.Value is CosRef r && Cos.Resolve(r) is CosDict f && Cos.Resolve(f["BaseFont"]) is CosName n && n.ToString().TrimStart('/') == OcrFontName) return r;
+            var map = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n" +
+                "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfrange\n<0000> <FFFF> <0000>\nendbfrange\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+            var desc = new CosDict().SetName("Type", "FontDescriptor").SetName("FontName", OcrFontName).Set("Flags", 4L).Set("FontBBox", CosArray.Of(0, -200, 500, 800)).Set("ItalicAngle", 0L).Set("Ascent", 800L).Set("Descent", -200L).Set("CapHeight", 700L).Set("StemV", 80L);
+            var cid = new CosDict().SetName("Type", "Font").SetName("Subtype", "CIDFontType2").SetName("BaseFont", OcrFontName).SetName("CIDToGIDMap", "Identity")
+                .Set("CIDSystemInfo", new CosDict().SetText("Registry", "Adobe").SetText("Ordering", "Identity").Set("Supplement", 0L)).Set("FontDescriptor", Cos.Add(desc)).Set("DW", 500L);
+            return Cos.Add(new CosDict().SetName("Type", "Font").SetName("Subtype", "Type0").SetName("BaseFont", OcrFontName).SetName("Encoding", "Identity-H")
+                .Set("DescendantFonts", new CosArray(new object[] { Cos.Add(cid) })).Set("ToUnicode", Cos.Add(CosStream.Flate(null, CosText.Latin1.GetBytes(map)))));
+        }
+
         void IPdfContent.AddImage(int page, RectangleF box, Bitmap image)
         {
             if (image == null) throw new ArgumentNullException(nameof(image));

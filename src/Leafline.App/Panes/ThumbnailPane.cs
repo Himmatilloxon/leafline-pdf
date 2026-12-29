@@ -120,6 +120,7 @@ namespace Leafline.App
             }
             Invalidate();
         }
+        int[] arriving; // selection to apply when the change notice for a move comes, which may be before or after MovePages' own update
         bool moved; // the selection follows pages that were just moved until the user selects or scrolls to something else
         void Single(int p) { moved = false; selected.Clear(); selected.Add(p); anchor = focus = p; Invalidate(); }
         bool CanArrange => (doc.Permissions & (PdfPermissions.Assemble | PdfPermissions.Modify)) != 0;
@@ -150,7 +151,7 @@ namespace Leafline.App
             var pages = selected.ToArray(); if (pages.Length == 0) return; int lo = pages[0], hi = pages[pages.Length - 1];
             if (pages.Length == hi - lo + 1 && insertBefore >= lo && insertBefore <= hi + 1) return; // stays where it is
             if (!shell.ConfirmSignatureChange()) return; int first = insertBefore - pages.Count(p => p < insertBefore); int shown = Array.IndexOf(pages, tab.View.CurrentPage);
-            try { doc.Pages.Move(pages, insertBefore); } catch (Exception ex) { shell.ShowError(ex.Message); return; }
+            arriving = Enumerable.Range(first, pages.Length).ToArray(); try { doc.Pages.Move(pages, insertBefore); } catch (Exception ex) { arriving = null; shell.ShowError(ex.Message); return; }
             this.Post(() => { moved = true; selected.Clear(); for (int i = 0; i < pages.Length; i++) selected.Add(first + i); anchor = focus = first; if (shown >= 0) tab.View.GoTo(first + shown); /* the view stays with the page that moved */ Invalidate(); });
         }
         protected override void OnMouseWheel(MouseEventArgs e) { if ((ModifierKeys & Keys.Control) != 0) Enlarge(e.Delta > 0); else { scroll -= e.Delta * this.Px(90) / 120; Moved(); } }
@@ -210,7 +211,7 @@ namespace Leafline.App
             {
                 case ChangeKind.Page: case ChangeKind.Annotations: case ChangeKind.FormFields:
                     if (e.Pages != null) cache.RemoveWhere(this, x => e.Pages.Contains(x.Key.Page)); else version++; break;
-                case ChangeKind.Structure: case ChangeKind.Reloaded: version++; moved = false; selected.Clear(); cache.RemoveWhere(this, x => true); lastPage = tab.View.CurrentPage; break;
+                case ChangeKind.Structure: case ChangeKind.Reloaded: version++; moved = false; selected.Clear(); if (arriving != null) { selected.UnionWith(arriving); arriving = null; } cache.RemoveWhere(this, x => true); lastPage = tab.View.CurrentPage; break;
                 default: return;
             }
             Moved();
