@@ -24,11 +24,14 @@ namespace Leafline.Core.Cos
             w.Raw("%PDF-" + version + "\n%\u00E2\u00E3\u00CF\u00D3\n");
 
             var numbers = new Dictionary<int, int>(); var queue = new Queue<int>(); int next = 1;
+            var livePages = new HashSet<int>(src.WalkPages(out _));
             object Map(CosRef r)
             {
                 if (numbers.TryGetValue(r.Num, out int n)) return n == 0 ? null : new CosRef(n);
                 // Follow chains and drop references to missing objects.
-                if (src.LoadObject(r.Num) == null || r.Num == src.EncryptNum) { numbers[r.Num] = 0; return null; }
+                // A bookmark or link to a deleted page must not bring its content back.
+                var target = src.LoadObject(r.Num);
+                if (target == null || r.Num == src.EncryptNum || !livePages.Contains(r.Num) && target is CosDict td && src.Name(td, "Type") == "Page") { numbers[r.Num] = 0; return null; }
                 numbers[r.Num] = n = next++;
                 queue.Enqueue(r.Num);
                 return new CosRef(n);

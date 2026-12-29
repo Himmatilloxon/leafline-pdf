@@ -33,8 +33,6 @@ namespace Leafline.Core
             return PdfDocument.FromStore(new ByteStore(CosText.Latin1.GetBytes(sb.ToString())), null, null);
         }
 
-        public static IPdfDocument CreateFromImages(IEnumerable<string> imagePaths) => throw new NotImplementedException();
-        public static void Combine(IReadOnlyList<CombineItem> items, string outputPath, bool addBookmarks, IProgress<double> progress, CancellationToken ct) => throw new NotImplementedException();
         public static IReadOnlyList<PageDifference> Compare(IPdfDocument a, IPdfDocument b, IProgress<double> progress, CancellationToken ct) => throw new NotImplementedException();
         public static void ExportImages(IPdfDocument doc, int[] pages, string directory, string baseName, ImageExportFormat format, int dpi, IProgress<double> progress, CancellationToken ct) => throw new NotImplementedException();
         public static void ExportText(IPdfDocument doc, int[] pages, string path) => throw new NotImplementedException();

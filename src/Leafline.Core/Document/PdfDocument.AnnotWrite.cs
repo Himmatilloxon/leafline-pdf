@@ -224,6 +224,14 @@ namespace Leafline.Core
                 int min = a.Kind == AnnotationKind.Ink ? 1 : a.Kind == AnnotationKind.Polygon ? 3 : 2;
                 if (a.Strokes[0].Length < min) throw new PdfException("The drawing has too few points.");
                 float x0 = a.Strokes.Min(s => s.Min(p => p.X)), x1 = a.Strokes.Max(s => s.Max(p => p.X)), y0 = a.Strokes.Min(s => s.Min(p => p.Y)), y1 = a.Strokes.Max(s => s.Max(p => p.Y));
+                if (a.Kind == AnnotationKind.Ink)
+                    foreach (var s in a.Strokes)        // the smoothed curve can swing past the points
+                        for (int i = 0; s.Length > 2 && i < s.Length - 1; i++)
+                        {
+                            PointF p0 = s[Math.Max(0, i - 1)], p1 = s[i], p2 = s[i + 1], p3 = s[Math.Min(s.Length - 1, i + 2)];
+                            foreach (var q in new[] { new PointF(p1.X + (p2.X - p0.X) / 6, p1.Y + (p2.Y - p0.Y) / 6), new PointF(p2.X - (p3.X - p1.X) / 6, p2.Y - (p3.Y - p1.Y) / 6) })
+                            { x0 = Math.Min(x0, q.X); x1 = Math.Max(x1, q.X); y0 = Math.Min(y0, q.Y); y1 = Math.Max(y1, q.Y); }
+                        }
                 float pad = a.BorderWidth / 2 + 1 + (a.Kind == AnnotationKind.Arrow ? HeadLength(a.BorderWidth) * .6f : 0) + (a.Kind == AnnotationKind.Polygon || a.Kind == AnnotationKind.PolyLine ? a.BorderWidth : 0);
                 a.Bounds = RectangleF.FromLTRB(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
             }
@@ -550,11 +558,12 @@ namespace Leafline.Core
                 + N(i + r, i) + "m " + N(w - i - r, i) + "l " + N(w - i - r * K, i) + N(w - i, i + r * K) + N(w - i, i + r) + "c " + N(w - i, h - i - r) + "l " + N(w - i, h - i - r * K) + N(w - i - r * K, h - i) + N(w - i - r, h - i) + "c "
                 + N(i + r, h - i) + "l " + N(i + r * K, h - i) + N(i, h - i - r * K) + N(i, h - i - r) + "c " + N(i, i + r) + "l " + N(i, i + r * K) + N(i + r * K, i) + N(i + r, i) + "c h B\n" + Rgb(a.Color, false));
             // First line large, the rest (author, date) small.
-            double innerH = h - 2 * bw, small = lines.Length > 1 ? innerH * .42 / (lines.Length - 1) : 0, big = lines.Length > 1 ? innerH * .55 : innerH * .8, y = h - bw - (lines.Length > 1 ? 0 : innerH * .08);
+            double innerH = h - 2 * bw, small = lines.Length > 1 ? innerH * .42 / (lines.Length - 1) : 0, big = lines.Length > 1 ? innerH * .55 : innerH * .8, y = h - bw - (lines.Length > 1 ? 0 : innerH * .08), first = 0;
             for (int k = 0; k < lines.Length; k++)
             {
                 double box = k == 0 ? big : small, size = box / 1.05; var font = k == 0 ? "Helvetica-Bold" : "Helvetica";
                 double tw = fonts.Measure(lines[k], font, size), max = w - 2 * bw - r; if (tw > max) size *= max / tw;
+                if (k == 0) first = size; else size = Math.Min(size, first * .75);
                 var l = fonts.Layout(lines[k], font, size, 0)[0];
                 FontSet.Show(c.Ops, l, size, (w - l.Width) / 2, y - box / 2 - size * .36);
                 y -= box;

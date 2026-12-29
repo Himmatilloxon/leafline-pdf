@@ -89,7 +89,7 @@ namespace Leafline.Core
                 _stale = true;
                 Refresh();
             }
-            _signedBase = DetectSignatures();
+            try { _signedBase = DetectSignatures(); } catch (CosDamagedException) { }
         }
 
         private void FlattenTree(List<int> pages) => Cos.SetPageTree(Cos.Catalog, pages.Select(p => new CosRef(p)).ToList());
