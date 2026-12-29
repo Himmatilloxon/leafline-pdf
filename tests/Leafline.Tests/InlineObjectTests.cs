@@ -56,6 +56,29 @@ namespace Leafline.Tests
         }
 
         [Fact]
+        public void A_deleted_attachment_is_found_wherever_it_is_associated()
+        {
+            using (var w = new Work())
+            {
+                const string F2 = "8 0 R"; string Body(string s) => "<</Type/EmbeddedFile/Length 4>>stream\n" + s + "\nendstream";
+                Write(w["a.pdf"], "<</Type/Catalog/Pages 2 0 R/AF " + F2 + "/StructTreeRoot 10 0 R/Names<</EmbeddedFiles<</Names[" + Spec(1) + "(f2.txt) 8 0 R(twin) 9 0 R]>>>>>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</XObject<</X 7 0 R>>/Properties<</P " + F2 + "/Q[" + F2 + "]>>>>/Annots[<</Type/Annot/Subtype/Square/Rect[9 9 50 50]/F 4/AF[" + F2 + " 9 0 R]>>]>>",
+                    Body("one1"), Body("two2"), Body("twin"), "<</Type/XObject/Subtype/Form/BBox[0 0 9 9]/AF[" + F2 + "]/Length 0>>stream\n\nendstream",
+                    "<</Type/Filespec/F(f2.txt)/UF(f2.txt)/EF<</F 5 0 R>>>>", "<</Type/Filespec/F(twin.txt)/UF(twin.txt)/EF<</F 6 0 R>>>>", "<</Type/StructTreeRoot/K 11 0 R>>", "<</Type/StructElem/S/Figure/P 10 0 R/AF[" + F2 + "]/K[]>>");
+                using (var d = PdfEngine.Open(w["a.pdf"])) { d.Attachments.Delete(1); d.SaveCopy(w["b.pdf"]); d.Undo(); Assert.Equal("f1.txt=one1 f2.txt=two2 twin.txt=twin", Files(d)); d.Redo(); d.Save(w["c.pdf"]); }
+                foreach (var f in new[] { "b.pdf", "c.pdf" })
+                {
+                    using (var d = PdfEngine.Open(w[f])) Assert.Equal("f1.txt=one1 twin.txt=twin", Files(d));
+                    Assert.Equal("ok", Util.Py("d=pymupdf.open(f)\nassert any('/AF' in d.xref_object(x) and 'Square' in d.xref_object(x) for x in range(1,d.xref_length()))\nfor x in range(1,d.xref_length()):\n  o=d.xref_object(x)\n  assert 'f2.txt' not in o, o\n  assert not d.xref_is_stream(x) or d.xref_stream(x)!=b'two2', x\nprint('ok')", w[f]));
+                }
+                // Two entries with one stream: the other one keeps its data, the deleted name goes.
+                Write(w["s.pdf"], "<</Type/Catalog/Pages 2 0 R/AF[5 0 R 6 0 R]/Names<</EmbeddedFiles<</Names[(a) 5 0 R(b) 6 0 R]>>>>>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>", Body("both"), "<</Type/Filespec/UF(first.txt)/EF<</F 4 0 R>>>>", "<</Type/Filespec/UF(second.txt)/EF<</F 4 0 R>>>>");
+                using (var d = PdfEngine.Open(w["s.pdf"])) { d.Attachments.Delete(0); d.SaveCopy(w["t.pdf"]); }
+                using (var d = PdfEngine.Open(w["t.pdf"])) Assert.Equal("second.txt=both", Files(d)); var x2 = Util.Dump(w["t.pdf"]); Assert.DoesNotContain("first.txt", x2); Assert.Contains("/AF", x2);
+            }
+        }
+
+        [Fact]
         public void Inline_form_fields_survive_copying_pages_between_files()
         {
             using (var w = new Work())
