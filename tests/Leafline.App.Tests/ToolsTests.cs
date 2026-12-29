@@ -73,6 +73,17 @@ namespace Leafline.App.Tests
         });
 
         [Fact]
+        public void RecognisingAgainReplacesTheTextLayer()
+        {
+            using (var d = PdfEngine.CreateBlank(new SizeF(595, 842)))
+            {
+                List<List<Ocr.Word>> Lines(string t) => new List<List<Ocr.Word>> { new List<Ocr.Word> { new Ocr.Word { Text = t, Box = new RectangleF(100, 100, 80, 14) } } };
+                Ocr.WriteLayer(d, new Dictionary<int, List<List<Ocr.Word>>> { [0] = Lines("invoice") }); Ocr.WriteLayer(d, new Dictionary<int, List<List<Ocr.Word>>> { [0] = Lines("invoices") });
+                Assert.Equal("invoices", d.Text.GetText(0).Trim()); d.Undo(); Assert.Equal("invoice", d.Text.GetText(0).Trim());
+            }
+        }
+
+        [Fact]
         public void CommentsPaneFillsEveryTimeItOpens()
         {
             for (int n = 0; n < 8; n++)
