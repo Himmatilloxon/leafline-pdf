@@ -132,6 +132,7 @@ namespace Leafline.Core
         /// <summary>Continues on the saved file, so that content removed by redaction is gone from the working copy too.</summary>
         private void Rebase(string path)
         {
+            var layers = _layerState.Count > 0 ? ReadLayers() : null;
             var store = ByteStore.OpenFile(path);
             var pw = _securityChanged ? _savePassword : _password;
             CosDocument cos;
@@ -142,6 +143,11 @@ namespace Leafline.Core
             _securityChanged = false; _forceFull = false; _redacted = false; _signedBase = false;
             _undo.Clear(); _redo.Clear();
             _layerState.Clear();
+            if (layers != null)
+            {
+                // Object numbers may differ in the new file; the order of the layers does not.
+                var now = ReadLayers(); for (int i = 0; i < now.Count && i < layers.Count; i++) if (now[i].Name == layers[i].Name && now[i].Visible != layers[i].Visible) _layerState[int.Parse(now[i].Id)] = layers[i].Visible;
+            }
             Invalidate();
             Refresh();
         }
