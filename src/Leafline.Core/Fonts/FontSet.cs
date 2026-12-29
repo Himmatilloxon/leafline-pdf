@@ -62,7 +62,9 @@ namespace Leafline.Core.Fonts
         };
         private readonly CosDocument _d; private readonly Dictionary<string, Slot> _slots = new Dictionary<string, Slot>();
         private readonly HashSet<Slot> _used = new HashSet<Slot>();
-        public FontSet(CosDocument d) { _d = d; }
+        private readonly string _prefix;
+        // Object numbers grow with every edit, so names of different edits never clash on a page.
+        public FontSet(CosDocument d) { _d = d; _prefix = "LF" + d.NextNumber.ToString("X") + "x"; }
 
         public static double[] StandardWidth(int family, bool bold, bool italic)
         {
@@ -75,7 +77,7 @@ namespace Leafline.Core.Fonts
         {
             int i = family * 4 + (bold ? 1 : 0) + (italic ? 2 : 0);
             if (_slots.TryGetValue(Names[i], out var s)) return s;
-            s = new Slot { Res = "LF" + _slots.Count, Widths = StandardWidth(family, bold, italic) };
+            s = new Slot { Res = _prefix + _slots.Count, Widths = StandardWidth(family, bold, italic) };
             s.Dict = new CosDict().SetName("Type", "Font").SetName("Subtype", "Type1").SetName("BaseFont", Names[i]).SetName("Encoding", "WinAnsiEncoding");
             s.Ref = _d.Add(s.Dict);
             return _slots[Names[i]] = s;
@@ -84,7 +86,7 @@ namespace Leafline.Core.Fonts
         {
             var key = "*" + f.Family + f.Bold + f.Italic;
             if (_slots.TryGetValue(key, out var s)) return s;
-            s = new Slot { Res = "LF" + _slots.Count, Sys = f, Dict = new CosDict() };
+            s = new Slot { Res = _prefix + _slots.Count, Sys = f, Dict = new CosDict() };
             s.Ref = _d.Add(s.Dict);
             return _slots[key] = s;
         }

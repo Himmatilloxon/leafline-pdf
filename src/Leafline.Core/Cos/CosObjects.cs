@@ -59,6 +59,8 @@ namespace Leafline.Core.Cos
             set { if (value == null) Items.Remove(key); else Items[key] = value; }
         }
         public bool Has(string key) => Items.ContainsKey(key);
+        /// <summary>Adds all entries of another dictionary.</summary>
+        public CosDict With(CosDict o) { if (o != null) foreach (var kv in o.Items) Items[kv.Key] = kv.Value; return this; }
         public CosDict Set(string key, object value) { this[key] = value; return this; }
         public CosDict SetName(string key, string name) { this[key] = name == null ? null : new CosName(name); return this; }
         public CosDict SetText(string key, string text) { this[key] = text == null ? null : new CosString(text); return this; }

@@ -19,7 +19,7 @@ namespace Leafline.Core
         {
             if (page["Resources"] is CosDict own) return own;
             var c = new CosDict();
-            if (Cos.Resolve(Cos.Inherited(page, "Resources")) is CosDict old) foreach (var kv in old.Items) c.Items[kv.Key] = kv.Value;
+            if (Cos.Resolve(Cos.Inherited(page, "Resources")) is CosDict old) foreach (var kv in old.Items) c.Items[kv.Key] = kv.Value is CosDict cat ? new CosDict().With(cat) : kv.Value;
             page["Resources"] = c;
             Cos.Touch(page);
             return c;
@@ -62,7 +62,7 @@ namespace Leafline.Core
         /// Adds operators behind or on top of the page content. Existing content is isolated once with q/Q so that its leftover
         /// graphics state cannot affect the addition.
         /// </summary>
-        internal void AddPageContent(CosDict page, string ops, bool behind)
+        internal void AddPageContent(CosDict page, string ops, bool behind, bool background = false)
         {
             var arr = new CosArray();
             var old = Cos.Get(page, "Contents");
@@ -70,10 +70,10 @@ namespace Leafline.Core
             else if (old is CosArray oa) foreach (var x in oa.Items) if (Cos.Resolve(x) is CosStream) arr.Add(x);
             bool isolated = arr.Count > 0 && (Cos.Resolve(arr[0]) as CosStream)?.Dict["LFIsolate"] != null
                 || arr.Count > 1 && arr.Items.Take(20).Any(x => (Cos.Resolve(x) as CosStream)?.Dict["LFIsolate"] != null);
-            CosRef New(string s, bool mark)
+            CosRef New(string s, string mark)
             {
                 var d = new CosDict();
-                if (mark) d["LFIsolate"] = true;
+                if (mark != null) d[mark] = true;
                 return Cos.Add(CosStream.Flate(d, CosText.Latin1.GetBytes(s)));
             }
             if (!isolated && arr.Count > 0)
@@ -81,9 +81,11 @@ namespace Leafline.Core
                 ContentScan.Balance(ContentBytes(page), out int open, out int under, out bool inText);
                 var pre = new StringBuilder(); for (int i = 0; i <= under; i++) pre.Append("q ");
                 var post = new StringBuilder("\n"); if (inText) post.Append("ET "); for (int i = 0; i <= open; i++) post.Append("Q ");
-                arr.Items.Insert(0, New(pre + "\n", true)); arr.Add(New(post + "\n", false));
+                arr.Items.Insert(0, New(pre + "\n", "LFIsolate")); arr.Add(New(post + "\n", null));
             }
-            if (behind) arr.Items.Insert(0, New("q\n" + ops + "Q\n", false)); else arr.Add(New("\nq\n" + ops + "Q\n", false));
+            bool HasBackground() => (Cos.Resolve(arr[0]) as CosStream)?.Dict["LFBackground"] != null;
+            if (background) { if (HasBackground()) arr.Items.RemoveAt(0); arr.Items.Insert(0, New("q\n" + ops + "Q\n", "LFBackground")); }
+            else if (behind) arr.Items.Insert(HasBackground() ? 1 : 0, New("q\n" + ops + "Q\n", null)); else arr.Add(New("\nq\n" + ops + "Q\n", null));
             page["Contents"] = arr;
             Cos.Touch(page);
         }
@@ -114,6 +116,14 @@ namespace Leafline.Core
             }
             finally { bmp.UnlockBits(data); }
             if (gray) { var g1 = new byte[w * h]; for (int i = 0; i < g1.Length; i++) g1[i] = rgb[i * 3]; rgb = g1; }
+            bool mono = gray && !transparent; for (int i = 0; mono && i < rgb.Length; i++) mono = rgb[i] == 0 || rgb[i] == 255;
+            if (mono)
+            {
+                int row1 = (w + 7) / 8; var bits = new byte[row1 * h];
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (rgb[y * w + x] != 0) bits[y * row1 + x / 8] |= (byte)(0x80 >> x % 8);
+                return Cos.Add(CosStream.Flate(new CosDict().SetName("Type", "XObject").SetName("Subtype", "Image").Set("Width", (long)w).Set("Height", (long)h).SetName("ColorSpace", "DeviceGray").Set("BitsPerComponent", 1L)
+                    , bits));
+            }
             CosDict Dict(string cs) => new CosDict().SetName("Type", "XObject").SetName("Subtype", "Image").Set("Width", (long)w).Set("Height", (long)h).SetName("ColorSpace", cs).Set("BitsPerComponent", 8L);
             var s = CosStream.Flate(Dict(gray ? "DeviceGray" : "DeviceRGB"), rgb);
             // Photographs are far smaller as JPEG; drawings and signatures stay lossless.

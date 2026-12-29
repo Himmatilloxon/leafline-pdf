@@ -124,7 +124,7 @@ namespace Leafline.Core.Fonts
 
         public int Glyph(int codePoint) => _cmap.TryGetValue(codePoint, out var g) && g < GlyphCount ? g : 0;
         /// <summary>Advance in 1/1000 em.</summary>
-        public double Width(int glyph) => glyph < _advance.Length ? _advance[glyph] * 1000.0 / UnitsPerEm : 0;
+        public double Width(int glyph) => glyph < _advance.Length ? System.Math.Round(_advance[glyph] * 1000.0 / UnitsPerEm) : 0;    // whole numbers: some viewers ignore fractions
 
         /// <summary>Font program containing only the given glyphs, with glyph numbers unchanged.</summary>
         public byte[] Subset(ICollection<int> glyphs) => WithDc(Family, Bold, Italic, dc =>
