@@ -52,9 +52,10 @@ namespace Leafline.Core
         }
 
         /// <summary>Resolves /Dest or /A of a link or bookmark. Launch and script actions yield no target.</summary>
-        internal void ReadTarget(CosDict d, out int page, out PointF? point, out string uri)
+        internal void ReadTarget(CosDict d, out int page, out PointF? point, out string uri) => ReadTarget(d, out page, out point, out uri, out _);
+        internal void ReadTarget(CosDict d, out int page, out PointF? point, out string uri, out PdfTargetView view)
         {
-            page = -1; point = null; uri = null;
+            page = -1; point = null; uri = null; view = null;
             var dest = Cos.Get(d, "Dest");
             var a = Cos.Dict(d, "A");
             if (dest == null && a != null)
@@ -63,12 +64,12 @@ namespace Leafline.Core
                 if (s == "GoTo") dest = Cos.Get(a, "D");
                 else if (s == "URI") { uri = (Cos.Get(a, "URI") as CosString) is CosString u ? Encoding.UTF8.GetString(u.Bytes) : null; return; }
             }
-            ReadDestination(dest, out page, out point);
+            ReadDestination(dest, out page, out point, out view);
         }
 
-        internal void ReadDestination(object dest, out int page, out PointF? point)
+        internal void ReadDestination(object dest, out int page, out PointF? point, out PdfTargetView view)
         {
-            page = -1; point = null;
+            page = -1; point = null; view = null;
             for (int i = 0; i < 5 && !(dest is CosArray); i++)
             {
                 if (dest is CosDict dd) dest = Cos.Get(dd, "D");
@@ -89,6 +90,15 @@ namespace Leafline.Core
                 case "FitV": case "FitBV": x = N(2); break;
                 case "FitR": x = N(2); y = N(5); break;
             }
+            switch ((Cos.Resolve(arr[1]) as CosName)?.Value)
+            {
+                case "Fit": case "FitB": view = new PdfTargetView { Fit = PdfFit.Page }; break;
+                case "FitH": view = new PdfTargetView { Fit = PdfFit.Width }; break;
+                case "FitBH": view = new PdfTargetView { Fit = PdfFit.Visible }; break;
+                case "FitV": case "FitBV": view = new PdfTargetView { Fit = PdfFit.Height }; break;
+                case "XYZ": if (N(4) is double z && z > 0) view = new PdfTargetView { Zoom = (float)Math.Min(64, z) }; break;
+                case "FitR": if (N(2) is double l0 && N(3) is double b0 && N(4) is double r0 && N(5) is double t0 && Math.Abs(r0 - l0) > 1 && Math.Abs(t0 - b0) > 1) view = new PdfTargetView { Area = Geometry(page).ToPageRect(new Box(Math.Min(l0, r0), Math.Min(b0, t0), Math.Max(l0, r0), Math.Max(b0, t0))) }; break;
+            }
             if (x == null && y == null) return;
             var g = Geometry(page);
             point = g.ToPagePoint(x ?? g.Visible.X0, y ?? g.Visible.Y1);
@@ -99,30 +109,30 @@ namespace Leafline.Core
             var v = new PdfInitialView { PageMode = Cos.Name(Cos.Catalog, "PageMode"), PageLayout = Cos.Name(Cos.Catalog, "PageLayout") };
             var dest = Cos.Get(Cos.Catalog, "OpenAction");
             if (dest is CosDict a) dest = Cos.Name(a, "S") == "GoTo" ? Cos.Get(a, "D") : null; // everything else is ignored
-            ReadDestination(dest, out v.Page, out v.Point); if (v.Page < 0) return v;
-            for (int i = 0; i < 5 && !(dest is CosArray); i++) dest = dest is CosDict d ? Cos.Get(d, "D") : dest is CosName n ? Cos.Resolve(NamedDestination(n.Value)) : dest is CosString s ? Cos.Resolve(NamedDestination(CosText.Latin1.GetString(s.Bytes))) : null;
-            if (!(dest is CosArray arr) || arr.Count < 2) return v;
-            switch ((Cos.Resolve(arr[1]) as CosName)?.Value)
-            {
-                case "Fit": case "FitB": v.Fit = PdfFit.Page; break;
-                case "FitH": v.Fit = PdfFit.Width; break;
-                case "FitBH": v.Fit = PdfFit.Visible; break;
-                case "FitV": case "FitBV": v.Fit = PdfFit.Height; break;
-                case "XYZ": if (arr.Count > 4 && Cos.Resolve(arr[4]) is object z && (z is long || z is double)) v.Zoom = (float)Math.Max(0, Math.Min(64, CosDocument.ToNum(z))); break;
-            }
+            ReadDestination(dest, out v.Page, out v.Point, out var view); if (view != null) { v.Fit = view.Fit; v.Zoom = view.Zoom; }
             return v;
         });
 
         /// <summary>Destination array for a page-space point.</summary>
-        internal CosArray MakeDestination(int page, PointF? point)
+        internal CosArray MakeDestination(int page, PointF? point, PdfTargetView view = null)
         {
             var num = PageNum(page);
             if (num == 0) throw new PdfException("Page " + (page + 1) + " does not exist.");
-            var a = new CosArray(); a.Add(new CosRef(num)); a.Add(new CosName(point == null ? "Fit" : "XYZ"));
+            var a = new CosArray(); a.Add(new CosRef(num));
+            // An area that no longer contains the point belongs to an earlier position.
+            if (view?.Area is RectangleF part && (point == null || RectangleF.Inflate(part, .1f, .1f).Contains(point.Value))) { var u = Geometry(page).ToUserBox(part); a.Add(new CosName("FitR")); foreach (var n in new[] { u.X0, u.Y0, u.X1, u.Y1 }) a.Add(Math.Round(n, 3)); return a; }
+            if (view != null && view.Fit != PdfFit.None)
+            {
+                a.Add(new CosName(view.Fit == PdfFit.Page ? "Fit" : view.Fit == PdfFit.Width ? "FitH" : view.Fit == PdfFit.Visible ? "FitBH" : "FitV"));
+                if (view.Fit != PdfFit.Page) { double ux = 0, uy = 0; if (point != null) Geometry(page).ToUser.Apply(point.Value.X, point.Value.Y, out ux, out uy); a.Add(point == null ? null : (object)Math.Round(view.Fit == PdfFit.Height ? ux : uy, 3)); }
+                return a;
+            }
+            if (point == null && view?.Zoom > 0) point = PointF.Empty;
+            a.Add(new CosName("XYZ")); if (point == null) for (int i = 0; i < 3; i++) a.Add(null);   // only the page: position and zoom stay the reader's
             if (point != null)
             {
                 Geometry(page).ToUser.Apply(point.Value.X, point.Value.Y, out var x, out var y);
-                a.Add(Math.Round(x, 3)); a.Add(Math.Round(y, 3)); a.Add(null);
+                a.Add(Math.Round(x, 3)); a.Add(Math.Round(y, 3)); a.Add(view?.Zoom > 0 ? (object)Math.Round((double)view.Zoom, 4) : null);
             }
             return a;
         }
@@ -137,8 +147,8 @@ namespace Leafline.Core
                 var r = new List<PdfBookmark>();
                 while (first is CosRef cr && seen.Add(cr.Num) && seen.Count < 200000 && Cos.Resolve(cr) is CosDict d)
                 {
-                    var b = new PdfBookmark { Title = Clean(Cos.Text(d, "Title")), Open = Cos.Int(d, "Count") > 0, Source = _outlineKey + cr.Num };
-                    ReadTarget(d, out b.Page, out b.Point, out b.Uri);
+                    var b = new PdfBookmark { Title = Clean(Cos.Text(d, "Title")), Open = Cos.Int(d, "Count") > 0, Source = _outlineKey + cr.Num, Italic = (Cos.Int(d, "F") & 1) != 0, Bold = (Cos.Int(d, "F") & 2) != 0, Color = d.Has("C") ? ReadColor(d, "C") : null };
+                    ReadTarget(d, out b.Page, out b.Point, out b.Uri, out b.View);
                     if (depth < 64) b.Children = Level(d["First"], depth + 1);
                     r.Add(b);
                     first = d["Next"];
@@ -190,19 +200,22 @@ namespace Leafline.Core
                     int visible = 0; CosDict prev = null; CosRef prevRef = null;
                     foreach (var b in items)
                     {
-                        CosDict old = null; if (b.Source != null && byRef.TryGetValue(b.Source, out old) && !used.Add(old)) old = null;
+                        CosDict old = null; if (b.Source != null && byRef.TryGetValue(b.Source, out old) && !used.Add(old)) old = null; bool known = old != null;
                         if (old == null && special.TryGetValue(Clean(b.Title), out var q)) while (q.Count > 0 && old == null) { old = q.Dequeue(); if (claimed.Contains(old) || !used.Add(old)) old = null; }
                         var d = new CosDict(); bool same = false;
                         if (old != null)
                         {
                             d.With(old); foreach (var k in new[] { "First", "Last", "Next", "Prev", "Count", "Dest", "A" }) d[k] = null;
-                            ReadTarget(old, out int op, out var ot, out var ou); bool Near(PointF? x, PointF? y) => x == null || y == null ? x == null && y == null : Math.Abs(x.Value.X - y.Value.X) < .1f && Math.Abs(x.Value.Y - y.Value.Y) < .1f;
-                            same = op == b.Page && (ou ?? "") == (b.Uri ?? "") && Near(ot, b.Point);
+                            ReadTarget(old, out int op, out var ot, out var ou, out var ov); bool Near(PointF? x, PointF? y) => x == null || y == null ? x == null && y == null : Math.Abs(x.Value.X - y.Value.X) < .1f && Math.Abs(x.Value.Y - y.Value.Y) < .1f;
+                            same = op == b.Page && (ou ?? "") == (b.Uri ?? "") && Near(ot, b.Point) && (b.View == null || ov != null && ov.Fit == b.View.Fit && Math.Abs(ov.Zoom - b.View.Zoom) < 1e-4 && ov.Area == b.View.Area);
                         }
                         if (old == null || Clean(Cos.Text(old, "Title")) != b.Title) d.SetText("Title", b.Title ?? "");
+                        // A list made without references says nothing about styles: what the file has stays.
+                        if (known || b.Bold || b.Italic) { long f = ((long)Cos.Int(d, "F") & ~3L) | (b.Italic ? 1L : 0) | (b.Bold ? 2L : 0); d["F"] = f == 0 ? null : (object)f; }
+                        if (known ? b.Color?.ToArgb() != (old.Has("C") ? ReadColor(old, "C") : null)?.ToArgb() : b.Color != null) d["C"] = b.Color == null ? null : RgbArray(b.Color.Value);
                         var r = Cos.Add(d); d["Parent"] = parentRef;
                         if (same) { d["A"] = old["A"]; d["Dest"] = old["Dest"]; }
-                        else if (b.Page >= 0) d["Dest"] = MakeDestination(b.Page, b.Point);
+                        else if (b.Page >= 0) d["Dest"] = MakeDestination(b.Page, b.Point, b.View);
                         else if (!string.IsNullOrEmpty(b.Uri)) d["A"] = UriAction(b.Uri);
                         if (prev == null) parent["First"] = r; else { prev["Next"] = r; d["Prev"] = prevRef; }
                         prev = d; prevRef = r; visible++;

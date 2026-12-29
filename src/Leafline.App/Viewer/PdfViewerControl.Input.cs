@@ -136,7 +136,7 @@ namespace Leafline.App
         PdfLink LinkAt(PageHit h) => h.IsValid ? Info(h.Page)?.Links.LastOrDefault(l => l.Bounds.Contains(h.Point)) : null;
         internal void Follow(PdfLink l)
         {
-            if (l.TargetPage >= 0) { if (l.TargetPoint.HasValue) GoToPoint(l.TargetPage, l.TargetPoint.Value); else GoTo(l.TargetPage); }
+            if (l.TargetPage >= 0) GoToView(l.TargetPage, l.TargetPoint, l.TargetView);
             else if (!string.IsNullOrEmpty(l.Uri)) shell.OpenLink(l.Uri);
         }
 

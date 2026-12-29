@@ -36,22 +36,37 @@ namespace Leafline.App.Dialogs
 
         private sealed class StyleFields
         {
-            public ColorBox Color, Fill, TextColor; public NumericUpDown Width, Opacity, Size; public ComboBox Font;
+            public ColorBox Color, Fill, TextColor; public NumericUpDown Width, Opacity, Size; public ComboBox Font, Line, Icon; private readonly string[] icons = { "Comment", "Note", "Help", "Insert", "Key", "NewParagraph", "Paragraph" }; public TextBox Overlay; public CheckBox Repeat;
+            // Lengths follow the thickness, so that a pattern keeps its look.
+            internal static float[] Dashes(int style, float width) { float w = Math.Max(1, width); return style == 1 ? new[] { 3 * w, 2 * w } : style == 2 ? new[] { w, 1.5f * w } : null; }
+            private static int LineStyle(float[] d, float width) { if (d == null) return 0; for (int i = 1; i < 3; i++) { var x = Dashes(i, width); if (d.Length == 2 && Math.Abs(d[0] - x[0]) < .02f && Math.Abs(d[1] - x[1]) < .02f) return i; } return 3; }
             public StyleFields(FormDialog d, ToolStyle s, IEnumerable<AnnotationKind> kinds)
             {
-                bool Any(params AnnotationKind[] k) => kinds.Any(k.Contains); bool text = Any(AnnotationKind.FreeText, AnnotationKind.Callout), stampOnly = kinds.All(k => k == AnnotationKind.Stamp);
-                if (!stampOnly) Color = d.Colour(text ? "Border colour" : "Colour", s.Color);
+                bool Any(params AnnotationKind[] k) => kinds.Any(k.Contains); bool text = Any(AnnotationKind.FreeText, AnnotationKind.Callout), stampOnly = kinds.All(k => k == AnnotationKind.Stamp), redact = kinds.All(k => k == AnnotationKind.Redaction);
+                if (!stampOnly) Color = d.Colour(text || redact ? "Border colour" : "Colour", s.Color);
+                if (kinds.All(k => k == AnnotationKind.Note)) { int at = Array.IndexOf(icons, s.Icon ?? "Comment"); Icon = d.Choice("Icon", new[] { "Speech bubble", "Page", "Question mark", "Insert mark", "Key", "New paragraph", "Paragraph" }.Concat(at < 0 ? new[] { "Keep the icon of the file" } : new string[0]), at < 0 ? icons.Length : at); }
+                if (redact)
+                {
+                    Fill = d.Colour("Fill", s.Fill ?? System.Drawing.Color.Black); Overlay = d.Field("Text on the area", s.Overlay ?? "", 2); TextColor = d.Colour("Text colour", s.TextColor); Size = d.Number("Text size", s.FontSize, 2, 300, 1, 1); Repeat = d.Tick("Repeat the text to fill the area", s.OverlayRepeat);
+                    d.Note("The text is printed when the redactions are applied. It is made smaller where it does not fit."); return;
+                }
                 if (text || Any(AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Polygon)) Fill = d.Colour("Fill", s.Fill, true);
-                if (text || Any(AnnotationKind.Ink, AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Line, AnnotationKind.Arrow, AnnotationKind.Polygon, AnnotationKind.PolyLine)) Width = d.Number("Line thickness (pt)", s.Width, 0, 50, 1, 0.5);
+                if (text || Any(AnnotationKind.Ink, AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Line, AnnotationKind.Arrow, AnnotationKind.Polygon, AnnotationKind.PolyLine)) {
+                    Width = d.Number("Line thickness (pt)", s.Width, 0, 50, 1, 0.5); int ls = LineStyle(s.Dash, s.Width);
+                    Line = d.Choice("Line style", new[] { "Solid", "Dashed", "Dotted" }.Concat(ls == 3 ? new[] { "Keep the pattern of the file" } : new string[0]), ls);
+                }
                 if (text) { TextColor = d.Colour("Text colour", s.TextColor); Font = d.Choice("Font", InPlaceEditor.Families, Array.IndexOf(InPlaceEditor.Families, InPlaceEditor.FamilyFor(s.FontName))); Size = d.Number("Font size", s.FontSize, 2, 300, 1, 1); }
                 if (!kinds.All(k => k == AnnotationKind.Redaction)) Opacity = d.Number("Opacity (%)", Math.Round(s.Opacity * 100), 5, 100, 0, 5);
             }
             public void Apply(PdfAnnotation a)
             {
                 if (Color != null) a.Color = Color.Color; if (Fill != null) a.FillColor = Fill.Value; if (Width != null) a.BorderWidth = (float)Width.Value; if (Opacity != null) a.Opacity = (float)Opacity.Value / 100;
+                if (Icon != null && Icon.SelectedIndex < icons.Length) a.IconName = icons[Icon.SelectedIndex];
+                if (Line != null && Line.SelectedIndex < 3) a.Dash = Dashes(Line.SelectedIndex, a.BorderWidth);
+                if (Overlay != null) { a.OverlayText = Overlay.Text.Trim().Length == 0 ? null : Overlay.Text.Replace("\r\n", "\n").Trim(); a.OverlayRepeat = Repeat.Checked; a.TextColor = TextColor.Color; a.FontSize = (float)Size.Value; return; }
                 if (TextColor != null) { a.TextColor = TextColor.Color; a.FontName = (string)Font.SelectedItem; a.FontSize = (float)Size.Value; }
             }
-            public void Apply(ToolStyle s) { var a = new PdfAnnotation(); s.ApplyTo(a); Apply(a); var n = ToolStyle.From(a); s.Color = n.Color; s.Fill = n.Fill; s.Width = n.Width; s.Opacity = n.Opacity; s.TextColor = n.TextColor; s.FontName = n.FontName; s.FontSize = n.FontSize; }
+            public void Apply(ToolStyle s) { var a = new PdfAnnotation { Kind = Overlay != null ? AnnotationKind.Redaction : AnnotationKind.Unknown }; s.ApplyTo(a); Apply(a); var n = ToolStyle.From(a); s.Color = n.Color; s.Fill = n.Fill; s.Width = n.Width; s.Opacity = n.Opacity; s.TextColor = n.TextColor; s.FontName = n.FontName; s.FontSize = n.FontSize; s.Dash = n.Dash; s.Icon = n.Icon; s.Overlay = n.Overlay; s.OverlayRepeat = n.OverlayRepeat; }
         }
 
         public static void Properties(IAppHost host, IPdfDocument doc, List<PdfAnnotation> items)
@@ -60,24 +75,32 @@ namespace Leafline.App.Dialogs
             using (var d = new FormDialog(host, one ? Kit.Describe(first.Kind) + " properties" : items.Count + " comments", "Save"))
             {
                 var f = new StyleFields(d, ToolStyle.From(first), items.Select(i => i.Kind).ToList());
-                TextBox author = null, text = null; CheckBox def = null;
+                TextBox author = null, text = null, subject = null; CheckBox def = null;
                 if (first.Kind != AnnotationKind.Redaction) author = d.Field("Author", first.Author);
                 // Asked until a name was chosen, but only for comments made here.
                 CheckBox mine = author != null && host.Settings.Get("author") == null && first.Author == host.Settings.UserName ? d.Tick("Use this author name for all my new comments", true) : null;
-                if (one && first.Kind != AnnotationKind.Redaction) text = d.Field("Text", first.Contents, 4);
+                if (one && first.Kind != AnnotationKind.Redaction) { subject = d.Field("Subject", first.Subject); text = d.Field("Text", first.Contents, 4); }
                 if (one && first.Modified.HasValue) d.Note("Last changed " + first.Modified.Value.ToString("g"));
                 if (first.Kind != AnnotationKind.Stamp) def = d.Tick("Use this look for new comments of this type", false);
                 if (!d.Run()) return; if (mine != null && mine.Checked && author.Text.Trim().Length > 0 && author.Text.Trim() != host.Settings.UserName) host.Settings.UserName = author.Text.Trim();
                 using (doc.BeginEdit("Change properties"))
                     foreach (var i in items)
                     {
-                        var c = Geo.Copy(i); f.Apply(c); if (author != null && (one || author.Modified)) c.Author = author.Text.Trim(); if (text != null) c.Contents = text.Text.Replace("\r\n", "\n"); c.Modified = DateTime.Now; doc.Annotations.Update(c);
+                        var c = Geo.Copy(i); f.Apply(c); if (author != null && (one || author.Modified)) c.Author = author.Text.Trim(); if (subject != null) c.Subject = subject.Text.Trim(); if (text != null) c.Contents = text.Text.Replace("\r\n", "\n"); c.Modified = DateTime.Now; doc.Annotations.Update(c);
                         if (def != null && def.Checked) { var s = ToolStyle.Load(host.Settings, ToolStyle.KeyFor(i.Kind)); f.Apply(s); s.Save(host.Settings, ToolStyle.KeyFor(i.Kind)); }
                     }
             }
         }
 
         /// <summary>Look of the next object made with the active tool, or with a tool chosen from a list.</summary>
+        public static void RedactionLook(IAppHost host)
+        {
+            using (var d = new FormDialog(host, "Look of new redaction marks", "Save"))
+            {
+                var key = ToolStyle.KeyFor(AnnotationKind.Redaction); var s = ToolStyle.Load(host.Settings, key); var f = new StyleFields(d, s, new[] { AnnotationKind.Redaction }); d.Note("Marks that exist already are changed with Properties in their context menu.");
+                if (!d.Run()) return; f.Apply(s); s.Save(host.Settings, key);
+            }
+        }
         public static void ToolDefaults(IAppHost host)
         {
             var kinds = new[] { AnnotationKind.Highlight, AnnotationKind.Underline, AnnotationKind.StrikeOut, AnnotationKind.Squiggly, AnnotationKind.Note, AnnotationKind.FreeText, AnnotationKind.Callout, AnnotationKind.Ink, AnnotationKind.Rectangle, AnnotationKind.Ellipse, AnnotationKind.Line, AnnotationKind.Arrow, AnnotationKind.Polygon, AnnotationKind.PolyLine };

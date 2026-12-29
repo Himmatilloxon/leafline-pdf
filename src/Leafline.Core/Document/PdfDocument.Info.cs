@@ -132,7 +132,7 @@ namespace Leafline.Core
             var cat = Cos.Catalog; var names = Cos.Dict(cat, "Names");
             if (names == null) { names = new CosDict(); cat["Names"] = names; Cos.Touch(cat); }
             if (names.Owner > 0) Cos.Touch(names); else Cos.Touch(cat);
-            var a1 = new CosArray(); foreach (var f in files) { a1.Add(f.Key); a1.Add(f.Value is CosContainer c ? (c.Owner > 0 ? new CosRef(c.Owner) : (object)Cos.Add(c)) : f.Value); }
+            var a1 = new CosArray(); foreach (var f in files) { a1.Add(f.Key); a1.Add(f.Value is CosContainer c ? Cos.Add(c) : f.Value); /* a file written inline becomes its own object; Owner would name the object around it */ }
             names["EmbeddedFiles"] = files.Count == 0 ? null : new CosDict().Set("Names", a1);
         }
 
@@ -187,12 +187,41 @@ namespace Leafline.Core
             {
                 var l = EmbeddedFiles();
                 if (index < 0 || index >= l.Count) throw new ArgumentOutOfRangeException(nameof(index));
-                var gone = l[index].Value as CosRef; l.RemoveAt(index);
-                WriteEmbeddedFiles(l);
-                // /AF keeps a second reference to the same file.
-                var cat = Cos.Catalog; var af = Cos.Array(cat, "AF");
-                if (af != null && gone != null && af.Items.RemoveAll(x => gone.Equals(x)) > 0) { if (af.Owner > 0) Cos.Touch(af); Cos.Touch(cat); }
+                var gone = Cos.Resolve(l[index].Value) as CosDict; l.RemoveAt(index); var kept = l.Select(f => Cos.Resolve(f.Value) as CosDict).ToList();
+                WriteEmbeddedFiles(l); DropAssociated(gone, kept);
             });
+        }
+        /// <summary>
+        /// /AF of the document, a page, a comment, a tag or a drawing may list the file a second time, as the same object or as a copy. It must not stay behind unseen.
+        /// A file attached to a comment is visible on its own and stays.
+        /// </summary>
+        private void DropAssociated(CosDict gone, List<CosDict> kept)
+        {
+            string NameOf(CosDict d) => Cos.Text(d, "UF") ?? Cos.Text(d, "F"); var name = NameOf(gone); var all = Streams(gone); var data = new HashSet<int>(all);
+            foreach (var k in kept) data.ExceptWith(Streams(k)); bool sameName = kept.Any(k => NameOf(k) == name && Streams(k).Overlaps(all));
+            bool Same(object o) => Cos.Resolve(o) is CosDict d && (ReferenceEquals(d, gone) || Streams(d) is HashSet<int> x && (x.Overlaps(data) || !sameName && x.Overlaps(all) && NameOf(d) == name));
+            void Clean(CosDict d, string key)
+            {
+                var v = Cos.Resolve(d[key]);
+                if (Same(v)) { d[key] = null; Cos.Touch(d); }
+                else if (v is CosArray a && a.Items.RemoveAll(Same) > 0) { if (a.Count == 0) d[key] = null; Cos.Touch(a); Cos.Touch(d); }
+            }
+            var seen = new HashSet<int>(); var todo = new Stack<object>(); todo.Push(Cos.Trailer["Root"]);
+            while (todo.Count > 0)
+            {
+                var o = todo.Pop(); if (o is CosRef r) { if (!seen.Add(r.Num)) continue; o = Cos.Resolve(r); }
+                if (o is CosStream s) o = s.Dict;
+                if (o is CosArray a) { foreach (var x in a.Items) if (x is CosRef || x is CosContainer) todo.Push(x); continue; }
+                if (!(o is CosDict d)) continue;
+                if (d.Has("AF")) Clean(d, "AF");
+                if (Cos.Dict(d, "Properties") is CosDict props) foreach (var k in props.Items.Keys.ToList()) Clean(props, k);   // files named by marked content
+                foreach (var x in d.Items.Values) if (x is CosRef || x is CosContainer) todo.Push(x);
+            }
+        }
+        /// <summary>Object numbers of the data a file specification refers to.</summary>
+        private HashSet<int> Streams(object spec)
+        {
+            var r = new HashSet<int>(); if (Cos.Dict(spec as CosDict, "EF") is CosDict ef) foreach (var v in ef.Items.Values) if (v is CosRef c) r.Add(c.Num); return r;
         }
 
         // ------------------------------------------------------------ signatures

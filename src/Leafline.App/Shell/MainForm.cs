@@ -36,7 +36,7 @@ namespace Leafline.App
             body.Dock = DockStyle.Fill; body.Name = "Body"; body.AccessibleName = "Document area"; right.Dock = DockStyle.Right; right.Visible = false; right.Name = "ToolsPane"; right.AccessibleName = "Tools pane"; rightSplitter.Dock = DockStyle.Right; rightSplitter.Visible = false; rightSplitter.TabStop = false; rightSplitter.AccessibleName = "Tools pane splitter";
             sideBar.Dock = DockStyle.Top; sideBar.GripStyle = ToolStripGripStyle.Hidden; sideBar.Name = "ToolsPaneTabs"; right.Controls.Add(sideBar);
             rightSplitter.SplitterMoved += (s, e) => Preferences.SetInt("side.width", right.Width * 96 / DeviceDpi);
-            tabs.Dock = DockStyle.Top; tabs.Selected += Activate; tabs.CloseClicked += i => CloseTab(tabs.Tabs[i]); tabs.MenuRequested += TabMenu;
+            tabs.Dock = DockStyle.Top; tabs.Selected += Activate; tabs.CloseClicked += i => CloseTab(tabs.Tabs[i]); tabs.MenuRequested += TabMenu; tabs.PagesHeld += i => { Activate(i); tabs.Tabs[i].Nav.Show("pages"); };
             status.SizingGrip = false; status.Name = "StatusBar"; status.AccessibleName = "Status bar"; statusTimer.Tick += (s, e) => { statusTimer.Stop(); statusText.Text = ""; }; statusText.Spring = true; statusText.TextAlign = ContentAlignment.MiddleLeft; statusText.Name = "StatusText"; statusInfo.Name = "PageSize"; status.Items.Add(statusText); status.Items.Add(statusInfo); status.Visible = Preferences.Flag("statusbar", true);
             Controls.Add(body); Controls.Add(rightSplitter); Controls.Add(right); Controls.Add(groupBar); Controls.Add(toolbar); Controls.Add(tabs); Controls.Add(menu); Controls.Add(status); MainMenuStrip = menu;
             Place(); ApplyMetrics(false); if (!opening) ShowHome(true); ApplyTheme(); ResumeLayout(true); Theme.Changed += ApplyTheme; RefreshNow();
@@ -209,8 +209,9 @@ namespace Leafline.App
 
         // ---------- drag and drop, handoff ----------
         protected override void OnDragEnter(DragEventArgs e) { e.Effect = Dropped(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None; base.OnDragEnter(e); }
-        protected override void OnDragDrop(DragEventArgs e) { base.OnDragDrop(e); var f = Dropped(e); this.Post(() => { base.Activate(); foreach (var p in f) OpenFile(p); }); }
-        static string[] Dropped(DragEventArgs e) => (e.Data.GetData(DataFormats.FileDrop) as string[] ?? new string[0]).Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)).ToArray();
+        protected override void OnDragDrop(DragEventArgs e) { base.OnDragDrop(e); OpenDropped(e); }
+        internal void OpenDropped(DragEventArgs e) { var f = Dropped(e); this.Post(() => { base.Activate(); foreach (var p in f) OpenFile(p); }); }
+        internal static string[] Dropped(DragEventArgs e) => (e.Data.GetData(DataFormats.FileDrop) as string[] ?? new string[0]).Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)).ToArray();
         internal void Receive(string[] files)
         {
             if (WindowState == FormWindowState.Minimized) Native.ShowWindow(Handle, Native.SW_RESTORE); base.Activate(); foreach (var f in files) OpenFile(f);

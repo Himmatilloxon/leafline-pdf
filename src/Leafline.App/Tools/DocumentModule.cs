@@ -39,6 +39,8 @@ namespace Leafline.App.Tools
             yield return CommentModule.Tool("redact.area", "Mark &Area", Redact, 101, "marquee", h => new ShapeTool(AnnotationKind.Redaction), Mod);
             yield return Kit.Cmd("redact.pages", "Mark Whole &Pages…", Redact, 102, "marquee", RedactOps.Pages, Mod);
             yield return Kit.Cmd("redact.search", "&Search and Mark…", Redact, 103, "search", RedactOps.Search, Mod);
+            yield return Kit.Cmd("redact.repeat", "&Repeat Mark on Pages…", Redact, 104, "copy", RedactOps.Repeat, Mod);
+            yield return Kit.Cmd("redact.look", "Redaction Colour and &Overlay Text…", Redact, 150, null, Dialogs.CommentDialogs.RedactionLook, Mod);
             yield return Kit.Cmd("redact.clear", "&Clear All Marks", Redact, 200, null, RedactOps.Clear, Mod);
             yield return Kit.Cmd("redact.apply", "App&ly Redactions…", Redact, 300, "check", RedactOps.Apply, Mod, rewrites: true);
         }

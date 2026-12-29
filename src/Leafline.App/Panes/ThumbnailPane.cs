@@ -7,19 +7,22 @@ using Leafline.Core;
 
 namespace Leafline.App
 {
+    /// <summary>Pages on their way to another place or another open document.</summary>
+    internal sealed class PageDrag { public IPdfDocument Document; public int[] Pages; }
+
     /// <summary>Virtual thumbnail grid: only visible cells exist, as cached bitmaps.</summary>
     internal sealed class ThumbnailPane : Control, INavPane
     {
         readonly MainForm shell; readonly DocumentTab tab; readonly IPdfDocument doc; readonly ThinScrollBar bar = new ThinScrollBar(true);
         readonly BitmapCache cache = new BitmapCache { Limit = 8L << 20 }; readonly SortedSet<int> selected = new SortedSet<int>(); readonly Timer pause = new Timer { Interval = 150 };
-        int anchor, focus, size, scroll, version, lastPage = -1, dropAt = -1, downPage = -1; bool dragging, boxDrag, pendingSingle; Point down; RectangleF lastPart;
+        int anchor, focus, size, scroll, version, lastPage = -1, dropAt = -1, downPage = -1; bool dragging, boxDrag, pendingSingle, pendingToggle, pendingAlone; Point down; RectangleF lastPart;
 
         public ThumbnailPane(MainForm owner, DocumentTab t)
         {
             shell = owner; tab = t; doc = t.Document; size = Math.Max(60, Math.Min(360, shell.Preferences.Int("thumb.size", 120)));
             Name = "Thumbnails"; AccessibleName = "Page thumbnails"; AccessibleRole = AccessibleRole.List; TabStop = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.Opaque, true);
-            Controls.Add(bar); bar.Scrolled += v => { scroll = (int)v; Moved(); }; pause.Tick += (s, e) => { pause.Stop(); Request(); };
+            AllowDrop = true; Controls.Add(bar); bar.Scrolled += v => { scroll = (int)v; Moved(); }; pause.Tick += (s, e) => { pause.Stop(); Request(); };
             tab.View.ViewChanged += Follow; lastPage = focus = anchor = tab.View.CurrentPage;
             ContextMenuStrip = new ContextMenuStrip(); ContextMenuStrip.Items.Add("-"); ContextMenuStrip.Opening += (s, e) => { BuildMenu(); e.Cancel = false; };
         }
@@ -106,12 +109,12 @@ namespace Leafline.App
         // ---------- mouse ----------
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            leading = true; Focus(); down = e.Location; downPage = PageAt(e.Location); dragging = boxDrag = pendingSingle = false;
+            leading = true; Focus(); down = e.Location; downPage = PageAt(e.Location); dragging = boxDrag = pendingSingle = pendingToggle = pendingAlone = false;
             if (downPage < 0) { selected.Clear(); Invalidate(); return; }
             if (e.Button == MouseButtons.Right) { if (!selected.Contains(downPage)) Single(downPage); return; }
             if (e.Button != MouseButtons.Left) return;
             if ((ModifierKeys & Keys.Shift) != 0) { if ((ModifierKeys & Keys.Control) == 0) selected.Clear(); for (int i = Math.Min(anchor, downPage); i <= Math.Max(anchor, downPage); i++) selected.Add(i); focus = downPage; }
-            else if ((ModifierKeys & Keys.Control) != 0) { if (!selected.Remove(downPage)) selected.Add(downPage); anchor = focus = downPage; }
+            else if ((ModifierKeys & Keys.Control) != 0) { if (selected.Contains(downPage)) pendingToggle = true; else { selected.Add(downPage); pendingAlone = true; } anchor = focus = downPage; } // a selected page may be the start of a copy: it is only taken out on release
             else
             {
                 var box = ViewBox(); var pic = Picture(downPage);
@@ -133,9 +136,9 @@ namespace Leafline.App
                 tab.View.CenterOn(lastPage, new PointF(v.X + v.Width / 2 + (e.X - down.X) * s.Width / r.Width, v.Y + v.Height / 2 + (e.Y - down.Y) * s.Height / r.Height)); down = e.Location; return;
             }
             var ds = SystemInformation.DragSize;
-            if (!dragging && (Math.Abs(e.X - down.X) > ds.Width || Math.Abs(e.Y - down.Y) > ds.Height) && selected.Count > 0 && selected.Count < Count && CanArrange) { dragging = true; Cursor = Cursors.SizeAll; }
-            if (!dragging) return;
-            int at = InsertAt(e.Location); if (at != dropAt) { dropAt = at; Invalidate(); }
+            if (!dragging && (Math.Abs(e.X - down.X) > ds.Width || Math.Abs(e.Y - down.Y) > ds.Height) && selected.Count > 0) { dragging = true; if (pendingAlone) Single(downPage); } // Ctrl+dragging a page that was not selected copies just that page
+            if (!dragging) return; if (!ClientRectangle.Contains(e.Location)) { DragOut(); return; } DragCursor();
+            int at = CanArrange ? InsertAt(e.Location) : -1; if (at != dropAt) { dropAt = at; Invalidate(); }
             if (e.Y < this.Px(20)) { scroll -= this.Px(16); Moved(); } else if (e.Y > Height - this.Px(20)) { scroll += this.Px(16); Moved(); }
         }
         protected override void OnMouseUp(MouseEventArgs e)
@@ -143,8 +146,44 @@ namespace Leafline.App
             if (boxDrag && e.Location == down) Single(downPage); // a plain click on the view box selects the page
             if (e.Button != MouseButtons.Left) return; int at = dropAt; bool was = dragging, box = boxDrag; dragging = boxDrag = false; dropAt = -1; Cursor = Cursors.Default; Invalidate();
             if (box || downPage < 0) return;
-            if (was) { if (at >= 0) MovePages(at); return; }
+            if (was) { if (at >= 0 && CanArrange) if ((ModifierKeys & Keys.Control) != 0) CopyPages(at); else MovePages(at); return; }
+            if (pendingToggle) { selected.Remove(downPage); Invalidate(); return; }
             if (pendingSingle) Single(downPage); if (ModifierKeys == Keys.None) tab.View.GoTo(downPage);
+        }
+        void DragCursor() => Cursor = !CanArrange ? Cursors.No : (ModifierKeys & Keys.Control) != 0 ? Ui.CopyCursor : Cursors.SizeAll;
+        protected override void OnKeyUp(KeyEventArgs e) { if (dragging) DragCursor(); base.OnKeyUp(e); }
+
+        /// <summary>Outside the pane the drag goes on as a system drag, which can end in the thumbnails of another document.</summary>
+        void DragOut()
+        {
+            var data = new PageDrag { Document = doc, Pages = selected.ToArray() }; dragging = false; dropAt = -1; downPage = -1; Capture = false; Cursor = Cursors.Default; Invalidate();
+            DoDragDrop(data, DragDropEffects.Copy | DragDropEffects.Move);
+        }
+        internal static PageDrag DraggedPages(DragEventArgs e) => e.Data.GetDataPresent(typeof(PageDrag)) ? e.Data.GetData(typeof(PageDrag)) as PageDrag : null;
+        protected override void OnDragEnter(DragEventArgs e) => OnDragOver(e);
+        protected override void OnDragOver(DragEventArgs e)
+        {
+            var d = DraggedPages(e); if (d == null) { e.Effect = MainForm.Dropped(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None; return; }
+            var p = PointToClient(new Point(e.X, e.Y)); if (p.Y < this.Px(20)) { scroll -= this.Px(16); Moved(); } else if (p.Y > Height - this.Px(20)) { scroll += this.Px(16); Moved(); }
+            int at = CanArrange ? InsertAt(p) : -1; if (at != dropAt) { dropAt = at; Invalidate(); }
+            e.Effect = at < 0 ? DragDropEffects.None : d.Document != doc || (e.KeyState & 8) != 0 ? DragDropEffects.Copy : DragDropEffects.Move;
+        }
+        protected override void OnDragLeave(EventArgs e) { base.OnDragLeave(e); dropAt = -1; Invalidate(); }
+        protected override void OnDragDrop(DragEventArgs e)
+        {
+            var d = DraggedPages(e); if (d == null) { shell.OpenDropped(e); return; } int at = dropAt; dropAt = -1; Invalidate(); if (at < 0) return; bool copy = (e.KeyState & 8) != 0;
+            this.Post(() => { if (d.Document != doc) InsertPages(d, at); else if (copy) CopyPages(at); else MovePages(at); }); // questions must not appear inside the drag
+        }
+        internal void CopyPages(int insertBefore)
+        {
+            var pages = selected.Where(p => p < Count).ToArray(); if (pages.Length > 0) Arrive(insertBefore, pages.Length, () => doc.Pages.Copy(pages, insertBefore));
+        }
+        internal void InsertPages(PageDrag d, int insertBefore) => Arrive(insertBefore, d.Pages.Length, () => doc.Pages.InsertFrom(d.Document, d.Pages, insertBefore));
+        void Arrive(int first, int count, Action act)
+        {
+            if (!shell.ConfirmSignatureChange()) return;
+            arriving = Enumerable.Range(first, count).ToArray(); try { act(); } catch (Exception ex) { arriving = null; shell.ShowError(ex.Message); return; }
+            this.Post(() => { moved = true; selected.Clear(); for (int i = 0; i < count; i++) selected.Add(first + i); anchor = focus = first; ScrollIntoView(first); Invalidate(); });
         }
         internal void MovePages(int insertBefore)
         {
@@ -164,6 +203,7 @@ namespace Leafline.App
         protected override bool IsInputKey(Keys k) { switch (k & Keys.KeyCode) { case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down: case Keys.Home: case Keys.End: case Keys.Return: return true; } return base.IsInputKey(k); }
         protected override void OnKeyDown(KeyEventArgs e)
         {
+            if (dragging) { DragCursor(); if (e.KeyCode == Keys.ControlKey) return; if (e.KeyCode == Keys.Escape) { dragging = false; downPage = -1; dropAt = -1; Cursor = Cursors.Default; Invalidate(); e.Handled = true; return; } }
             int to, screen = Math.Max(1, Height / CellH) * Columns;
             switch (e.KeyCode)
             {

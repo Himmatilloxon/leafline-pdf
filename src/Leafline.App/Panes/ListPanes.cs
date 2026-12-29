@@ -62,7 +62,10 @@ namespace Leafline.App
             var m = new ContextMenuStrip(); m.Opening += (x, e) => { m.Renderer = Theme.Renderer; foreach (ToolStripItem i in m.Items) i.Enabled = (string)i.Tag == "add" ? CanEdit : tree.SelectedNode != null && (i.Tag == null || CanEdit); };
             void Item(string text, string tag, Action a) => m.Items.Add(new ToolStripMenuItem(text, null, (x, e) => { if (tag == null) Guard(a); else Edit(a); }) { Tag = tag });
             Item("Go to bookmark", null, () => Go(tree.SelectedNode)); m.Items.Add(new ToolStripSeparator()); Item("New bookmark", "add", Add);
-            Item("Set destination to current view", "edit", () => { Here(Of(tree.SelectedNode)); Store(); }); Item("Rename", "edit", () => tree.SelectedNode?.BeginEdit()); Item("Delete", "edit", Delete); m.Items.Add(new ToolStripSeparator());
+            Item("Set destination to current view", "edit", () => { Here(Of(tree.SelectedNode)); Store(); }); Item("Rename", "edit", () => tree.SelectedNode?.BeginEdit()); m.Items.Add(new ToolStripSeparator());
+            Item("Bold", "edit", () => Restyle(b => b.Bold = !b.Bold)); Item("Italic", "edit", () => Restyle(b => b.Italic = !b.Italic)); Item("Colour…", "edit", PickColour); Item("Default colour", "edit", () => Restyle(b => b.Color = null)); m.Items.Add(new ToolStripSeparator());
+            m.Opening += (x, e) => { var b = tree.SelectedNode?.Tag as PdfBookmark; foreach (var i in m.Items.OfType<ToolStripMenuItem>()) if (i.Text == "Bold") i.Checked = b?.Bold == true; else if (i.Text == "Italic") i.Checked = b?.Italic == true; };
+            Item("Delete", "edit", Delete); m.Items.Add(new ToolStripSeparator());
             Item("Nest under previous", "edit", Nest); Item("Move out one level", "edit", Outdent); tree.ContextMenuStrip = m;
             Finish(tree, "No bookmarks. Use New bookmark to add one for the current view.");
         }
@@ -78,9 +81,24 @@ namespace Leafline.App
         }
         void Append(TreeNodeCollection to, PdfBookmark b)
         {
-            var n = new TreeNode(b.Title ?? "") { Tag = b, ToolTipText = b.Page >= 0 ? "Page " + (b.Page + 1) : b.Uri ?? "" }; to.Add(n);
+            var n = new TreeNode(b.Title ?? "") { Tag = b, ToolTipText = b.Page >= 0 ? "Page " + (b.Page + 1) : b.Uri ?? "" }; to.Add(n); Look(n);
             if (b.Children.Count == 0) return; n.Nodes.Add("…"); if (b.Open) n.Expand(); // children are created when shown
         }
+        readonly Dictionary<FontStyle, Font> fonts = new Dictionary<FontStyle, Font>();
+        void Look(TreeNode n)
+        {
+            var b = Of(n); var s = (b.Bold ? FontStyle.Bold : 0) | (b.Italic ? FontStyle.Italic : 0); if (s != 0 && !fonts.ContainsKey(s)) fonts[s] = new Font(tree.Font, s);
+            n.NodeFont = s == 0 ? null : fonts[s]; var c = b.Color ?? Color.Empty;
+            if (b.Color.HasValue && Theme.Current.Dark && c.GetBrightness() < 0.5f) c = ControlPaint.Light(c, 1.2f); // dark ink on a dark pane
+            n.ForeColor = b.Color.HasValue && !(c.R + c.G + c.B == 0) ? c : Color.Empty; if (n.TreeView != null) n.Text = n.Text; // the width is measured again for bold text
+        }
+        void Restyle(Action<PdfBookmark> change) { var n = tree.SelectedNode; if (n?.Tag == null) return; change(Of(n)); Look(n); Store(); }
+        void PickColour()
+        {
+            var n = tree.SelectedNode; if (n?.Tag == null) return; using (var d = new ColorDialog { FullOpen = true, Color = Of(n).Color ?? Color.Black }) if (d.ShowDialog(Shell) == DialogResult.OK) Restyle(b => b.Color = Color.FromArgb(255, d.Color));
+        }
+        public override void ThemeChanged() { base.ThemeChanged(); void All(TreeNodeCollection l) { foreach (TreeNode n in l) if (n.Tag != null) { Look(n); All(n.Nodes); } } All(tree.Nodes); }
+        protected override void Dispose(bool d) { base.Dispose(d); if (d) foreach (var f in fonts.Values) f.Dispose(); }
         void Fill(TreeNode n) { if (n.Nodes.Count == 1 && n.Nodes[0].Tag == null) { n.Nodes.Clear(); foreach (var c in Of(n).Children) Append(n.Nodes, c); } }
         TreeNode Find(TreeNodeCollection l, PdfBookmark b) { foreach (TreeNode n in l) { if (n.Tag == b) return n; if (n.Tag != null && Contains(Of(n), b)) { n.Expand(); return Find(n.Nodes, b); } } return null; }
         static bool Contains(PdfBookmark a, PdfBookmark b) => a.Children.Any(c => c == b || Contains(c, b));
@@ -88,9 +106,9 @@ namespace Leafline.App
         void Go(TreeNode n)
         {
             if (n?.Tag == null) return; var b = Of(n);
-            if (b.Page >= 0) { if (b.Point.HasValue) Tab.View.GoToPoint(b.Page, b.Point.Value); else Tab.View.GoTo(b.Page); } else if (!string.IsNullOrEmpty(b.Uri)) Shell.OpenLink(b.Uri);
+            if (b.Page >= 0) Tab.View.GoToView(b.Page, b.Point, b.View); else if (!string.IsNullOrEmpty(b.Uri)) Shell.OpenLink(b.Uri);
         }
-        void Here(PdfBookmark b) { b.Page = Tab.View.CurrentPage; var v = Tab.View.VisiblePart(b.Page); b.Point = new PointF(Math.Max(0, v.X), Math.Max(0, v.Y)); b.Uri = null; }
+        void Here(PdfBookmark b) { b.Page = Tab.View.CurrentPage; var v = Tab.View.VisiblePart(b.Page); b.Point = new PointF(Math.Max(0, v.X), Math.Max(0, v.Y)); b.View = Tab.View.TargetView(); b.Uri = null; }
         void Store() { SaveOpen(tree.Nodes); own = true; try { Doc.Outline.Set(roots); } catch { own = false; Reload(); throw; } Sync(); }
         /// <summary>The engine writes bookmarks anew; the shown ones take over the new references, so that the next edit still finds their actions and styles.</summary>
         void Sync()
@@ -187,16 +205,18 @@ namespace Leafline.App
         void SaveAll()
         {
             if (list.Items.Count == 0) return;
-            using (var d = new FolderBrowserDialog { Description = "Save all attachments to this folder" }) { if (d.ShowDialog(Shell) != DialogResult.OK) return; ExtractAll(Doc, d.SelectedPath); Shell.SetStatus("Attachments saved."); }
+            using (var d = new FolderBrowserDialog { Description = "Save all attachments to this folder" }) { if (d.ShowDialog(Shell) != DialogResult.OK) return; var missed = ExtractAll(Doc, d.SelectedPath); if (missed.Count == 0) Shell.SetStatus("Attachments saved."); else MessageBox.Show(Shell, "These attachments could not be saved:\n\n" + string.Join("\n", missed.Take(15)) + (missed.Count > 15 ? "\n…" : ""), "Attachments", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
-        internal static void ExtractAll(IPdfDocument doc, string folder)
+        /// <summary>Saves what it can; returns the names and reasons of the rest.</summary>
+        internal static List<string> ExtractAll(IPdfDocument doc, string folder)
         {
-            foreach (var a in doc.Attachments.Get())
+            var missed = new List<string>(); foreach (var a in doc.Attachments.Get())
             {
                 var n = SafeName(a.Name); var f = Path.Combine(folder, n);
                 for (int i = 2; File.Exists(f); i++) f = Path.Combine(folder, Path.GetFileNameWithoutExtension(n) + " (" + i + ")" + Path.GetExtension(n));
-                File.WriteAllBytes(f, doc.Attachments.GetData(a.Index));
+                try { File.WriteAllBytes(f, doc.Attachments.GetData(a.Index)); } catch (Exception e) when (e is PdfException || e is IOException || e is UnauthorizedAccessException) { missed.Add(n + ": " + e.Message); }
             }
+            return missed;
         }
         void Attach() { using (var d = new OpenFileDialog { Title = "Attach a file", Multiselect = true }) if (d.ShowDialog(Shell) == DialogResult.OK) foreach (var f in d.FileNames) Doc.Attachments.Add(f); }
         void Delete() { var a = Selected; if (a != null && MessageBox.Show(Shell, "Delete the attachment “" + a.Name + "”?", "Attachment", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Doc.Attachments.Delete(a.Index); }

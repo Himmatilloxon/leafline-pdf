@@ -141,6 +141,38 @@ namespace Leafline.Core
             });
         }
 
+        void IPdfPages.Copy(int[] pages, int insertBefore)
+        {
+            RequireAssemble("copying pages");
+            pages = CheckPages(pages).OrderBy(p => p).ToArray();
+            if (insertBefore < 0 || insertBefore > PageCount) throw new ArgumentOutOfRangeException(nameof(insertBefore));
+            Edit(pages.Length == 1 ? "Copy page" : "Copy pages", Change(ChangeKind.Structure), () =>
+            {
+                var order = SoundPages(); var all = order.ToList(); int at = insertBefore;
+                foreach (var p in pages)
+                {
+                    var im = new CosImporter(Cos, Cos); var r = im.ReservePage(all[p]); AdoptFields(im.FillPage(all[p]), Cos, im);
+                    order.Insert(at++, r.Num);
+                }
+                LabelsAfterInsert(insertBefore, pages.Length, order.Count); SetPages(order);
+            });
+        }
+        int IPdfPages.InsertFrom(IPdfDocument source, int[] sourcePages, int insertBefore)
+        {
+            if (!(source is PdfDocument src)) throw new ArgumentException("This document cannot be read.", nameof(source));
+            if (src == this) { ((IPdfPages)this).Copy(sourcePages, insertBefore); return sourcePages.Length; }
+            RequireAssemble("inserting pages"); src.Require(PdfPermissions.Copy, "copying its pages");
+            if (insertBefore < 0 || insertBefore > PageCount) throw new ArgumentOutOfRangeException(nameof(insertBefore));
+            // The part is a document of its own, so the two documents are never locked together.
+            sourcePages = src.CheckPages(sourcePages);
+            using (var part = src.Part(sourcePages))
+                Edit(sourcePages.Length == 1 ? "Insert page" : "Insert pages", Change(ChangeKind.Structure), () =>
+                {
+                    var order = SoundPages(); order.InsertRange(insertBefore, ImportPages(part, Enumerable.Range(0, sourcePages.Length).ToArray(), out _));
+                    LabelsAfterInsert(insertBefore, sourcePages.Length, order.Count); SetPages(order);
+                });
+            return sourcePages.Length;
+        }
         void IPdfPages.Duplicate(int[] pages)
         {
             RequireAssemble("duplicating pages");
@@ -233,6 +265,7 @@ namespace Leafline.Core
         {
             var annots = Cos.Array(page, "Annots");
             if (annots == null) return;
+            for (int i = 0; i < annots.Items.Count; i++) if (annots.Items[i] is CosDict inline) annots.Items[i] = Cos.Add(inline);   // /Fields can only refer to objects of their own
             var onPage = new HashSet<CosDict>(annots.Items.Select(a => Cos.Resolve(a) as CosDict).Where(d => d != null));
             foreach (var d in onPage) { var id = Cos.Text(d, "NM"); if (id != null && (_idOwner.ContainsKey(id) || src == Cos)) d["NM"] = null; }
             var srcForm = src.Dict(src.Catalog, "AcroForm");
@@ -386,7 +419,7 @@ namespace Leafline.Core
             {
                 var kids = Remap(b.Children, to, keepWeb); bool hit = to.TryGetValue(b.Page, out int p);
                 if (!hit && kids.Count == 0 && !(keepWeb && b.Uri != null)) continue;
-                r.Add(new PdfBookmark { Title = b.Title, Page = hit ? p : -1, Point = hit ? b.Point : null, Uri = b.Uri, Open = b.Open, Children = kids });
+                r.Add(new PdfBookmark { Title = b.Title, Page = hit ? p : -1, Point = hit ? b.Point : null, View = hit ? b.View : null, Uri = b.Uri, Open = b.Open, Bold = b.Bold, Italic = b.Italic, Color = b.Color, Children = kids });
             }
             return r;
         }

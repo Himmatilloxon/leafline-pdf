@@ -82,6 +82,48 @@ namespace Leafline.Tests
         }
 
         [Fact]
+        public void Pages_are_copied_inside_and_between_open_documents()
+        {
+            using (var w = new Work())
+            using (var d = PdfEngine.Open(Corpus.File("simple_text.pdf")))
+            using (var o = PdfEngine.Open(Corpus.File("simple_text.pdf")))
+            {
+                int n = 0; d.Changed += (s, e) => { if (e.Kind == ChangeKind.Structure) n++; };
+                d.Pages.Copy(new[] { 3, 0 }, 2); Assert.Equal("1214345", Order(d)); Assert.Equal(1, n); d.Undo(); Assert.Equal("12345", Order(d)); Assert.False(d.CanUndo); d.Redo();
+                d.Annotations.Add(new PdfAnnotation { Kind = AnnotationKind.Rectangle, Page = 1, Bounds = new RectangleF(20, 20, 50, 50) }); Assert.Empty(d.Annotations.GetPage(0)); Assert.Empty(d.Annotations.GetPage(2));
+                o.Annotations.Add(new PdfAnnotation { Kind = AnnotationKind.Note, Page = 4, Bounds = new RectangleF(20, 20, 18, 18), Contents = "not saved yet" });
+                Assert.Equal(2, d.Pages.InsertFrom(o, new[] { 4, 1 }, 7)); Assert.Equal("121434552", Order(d)); Assert.Equal("not saved yet", d.Annotations.GetPage(7).Single().Contents); Assert.Equal("12345", Order(o));
+                d.Undo(); Assert.Equal("1214345", Order(d)); d.Redo(); d.Pages.InsertFrom(d, new[] { 0 }, 0); Assert.Equal("1121434552", Order(d));
+                d.Save(w["c.pdf"]); Assert.Equal("10", Util.Py("print(len(pymupdf.open(f)))", w["c.pdf"]));
+                using (var b = PdfEngine.Open(Corpus.File("bookmarks_nested.pdf")))
+                {
+                    var was = b.Outline.Get()[0]; var text = b.Text.GetText(was.Page); b.Pages.Copy(new[] { b.PageCount - 1 }, 0); Assert.Equal(text, b.Text.GetText(b.Outline.Get()[0].Page));
+                    using (var locked = PdfEngine.Open(Corpus.File("encrypted_owner_only.pdf"))) Assert.Throws<PdfException>(() => b.Pages.InsertFrom(locked, new[] { 0 }, 0));
+                }
+            }
+        }
+
+        [Fact]
+        public void Bookmark_styles_are_kept_by_every_edit()
+        {
+            using (var w = new Work())
+            {
+                using (var d = PdfEngine.Open(w.Copy("bookmarks_nested.pdf")))
+                {
+                    var l = d.Outline.Get(); l[0].Bold = l[0].Italic = true; l[0].Color = Color.FromArgb(200, 0, 0); l[1].Italic = true; l[0].Children[0].Bold = true; d.Outline.Set(l); d.Save(d.FilePath);
+                }
+                Assert.Equal("3 True [0.78, 0, 0]", Util.Py("d=pymupdf.open(f)\nfor x in range(1,d.xref_length()):\n  o=d.xref_get_key(x,'F')\n  c=d.xref_get_key(x,'C')\n  if o[1]=='3' and d.xref_get_key(x,'Title')[0]=='string': print(o[1], True, [round(float(v),2) if float(v) else 0 for v in c[1].strip('[]').split()])", w["bookmarks_nested.pdf"]));
+                using (var d = PdfEngine.Open(w["bookmarks_nested.pdf"]))
+                {
+                    var l = d.Outline.Get().ToList(); Assert.True(l[0].Bold && l[0].Italic && l[1].Italic && !l[1].Bold && l[0].Children[0].Bold); Assert.Equal(Color.FromArgb(200, 0, 0).ToArgb(), l[0].Color.Value.ToArgb()); Assert.Null(l[1].Color);
+                    var a = l[0]; l.RemoveAt(0); a.Title = "Глава"; l[0].Children.Add(a); d.Outline.Set(l); d.Pages.Delete(new[] { d.PageCount - 1 }); d.Save(w["n.pdf"]);
+                    using (var e = PdfEngine.Open(w["n.pdf"])) { var b = e.Outline.Get()[0].Children.Last(); Assert.Equal("Глава", b.Title); Assert.True(b.Bold && b.Italic && b.Children[0].Bold); Assert.Equal(200, b.Color.Value.R); }
+                    l = d.Outline.Get().ToList(); var q = l[0].Children.Last(); q.Bold = q.Italic = false; q.Color = null; d.Outline.Set(l); q = d.Outline.Get()[0].Children.Last(); Assert.False(q.Bold || q.Italic); Assert.Null(q.Color); d.Undo(); Assert.True(d.Outline.Get()[0].Children.Last().Bold);
+                }
+            }
+        }
+
+        [Fact]
         public void Form_fields_come_along_with_unique_names()
         {
             using (var w = new Work())

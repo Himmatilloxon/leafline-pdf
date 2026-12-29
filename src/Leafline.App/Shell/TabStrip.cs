@@ -14,7 +14,7 @@ namespace Leafline.App
         int active = -1, hover = -2, scroll, dragging = -1; bool hoverClose; Point down; readonly ToolTip tip = new ToolTip();
         public TabStrip()
         {
-            Name = "DocumentTabs"; AccessibleName = "Document tabs"; AccessibleRole = AccessibleRole.PageTabList; TabStop = false;
+            AllowDrop = true; Name = "DocumentTabs"; AccessibleName = "Document tabs"; AccessibleRole = AccessibleRole.PageTabList; TabStop = false;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false);
         }
         public int Active { get => active; set { active = value; EnsureVisible(); Invalidate(); } }
@@ -63,6 +63,17 @@ namespace Leafline.App
             int h = HitTab(e.Location); bool c = h >= 0 && CloseBox(h).Contains(e.Location);
             if (h != hover || c != hoverClose) { if (h != hover) tip.SetToolTip(this, h == -1 ? "Home" : h >= 0 ? Tabs[h].Document.FilePath ?? Tabs[h].Caption : null); hover = h; hoverClose = c; Invalidate(); }
         }
+        // Pages or files held over a tab: the document comes to the front after a moment, so the pages can be dropped among its thumbnails.
+        int dragTab = -2, dragSince; public event Action<int> PagesHeld;
+        protected override void OnDragEnter(DragEventArgs e) { dragTab = -2; OnDragOver(e); }
+        protected override void OnDragOver(DragEventArgs e)
+        {
+            e.Effect = MainForm.Dropped(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None; if (ThumbnailPane.DraggedPages(e) == null) return;
+            int h = HitTab(PointToClient(new Point(e.X, e.Y))); if (h != dragTab) { dragTab = h; dragSince = Environment.TickCount; hover = h; Invalidate(); return; }
+            if (h >= 0 && h != active && unchecked(Environment.TickCount - dragSince) > 450) PagesHeld?.Invoke(h);
+        }
+        protected override void OnDragLeave(EventArgs e) { base.OnDragLeave(e); hover = dragTab = -2; Invalidate(); }
+        protected override void OnDragDrop(DragEventArgs e) => (FindForm() as MainForm)?.OpenDropped(e);
         protected override void OnMouseLeave(EventArgs e) { hover = -2; Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
