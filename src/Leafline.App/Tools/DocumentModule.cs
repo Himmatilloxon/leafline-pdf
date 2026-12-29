@@ -96,7 +96,7 @@ namespace Leafline.App.Tools
         }
         internal static IPdfDocument FromText(string text, string font, float size)
         {
-            var page = new SizeF(595.28f, 841.89f); const float margin = 56; var lines = new List<string>(); float width = page.Width - 2 * margin, lh = size * 1.35f;
+            var page = new SizeF(595.28f, 841.89f); const float margin = 56; var lines = new List<string>(); float width = page.Width - 2 * margin, lh = size * 1.2f;
             using (var b = new Bitmap(1, 1)) using (var g = Graphics.FromImage(b)) using (var f = new Font(font, size, GraphicsUnit.Pixel))
             using (var fmt = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap })
             {
@@ -116,8 +116,10 @@ namespace Leafline.App.Tools
             }
             int per = Math.Max(1, (int)((page.Height - 2 * margin) / lh)), pages = Math.Max(1, (lines.Count + per - 1) / per);
             var doc = PdfEngine.CreateBlank(page, pages);
-            for (int n = 0; n < lines.Count; n++)
-                if (lines[n].Trim().Length > 0) doc.Content.AddText(n / per, new RectangleF(margin, margin + n % per * lh, width + size, lh), lines[n], font, size, Color.Black);
+            for (int p = 0; p < pages; p++) // one call per page, so that each page needs only one embedded font
+            {
+                var part = string.Join("\n", lines.Skip(p * per).Take(per)); if (part.Trim().Length > 0) doc.Content.AddText(p, new RectangleF(margin, margin, width + size, page.Height - 2 * margin), part, font, size, Color.Black);
+            }
             return doc;
         }
 
