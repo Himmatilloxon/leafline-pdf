@@ -44,8 +44,10 @@ namespace Leafline.App
             close.FlatAppearance.BorderSize = 0; close.Click += (s, e) => CloseBanner();
             banner.Controls.Add(new Label { Dock = DockStyle.Fill, Text = text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(this.Px(10), 0, 0, 0), ForeColor = t.Text, AutoEllipsis = true });
             if (action != null) { var b = new Button { Dock = DockStyle.Right, Text = action, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Hover, ForeColor = t.Text }; b.FlatAppearance.BorderColor = t.Border; b.Click += (s, e) => { CloseBanner(); run(); }; banner.Controls.Add(b); }
-            banner.Controls.Add(close); Controls.Add(banner); Controls.SetChildIndex(banner, Controls.IndexOf(Find) + 1);
+            banner.Controls.Add(close); Controls.Add(banner); FixOrder();
         }
+        /// <summary>Docking follows the z-order, and Windows puts a control on top when its handle is created late.</summary>
+        internal void FixOrder() { int i = 0; foreach (var c in new Control[] { View, Find, banner, Nav.Splitter, Nav.Content, Nav.Strip }) if (c != null && Controls.Contains(c)) Controls.SetChildIndex(c, i++); }
         void CloseBanner() { var b = banner; banner = null; if (b == null) return; Controls.Remove(b); this.Post(b.Dispose); }
         protected override void Dispose(bool d)
         {
@@ -101,7 +103,7 @@ namespace Leafline.App
                 c.Visible = true; header.Text = All.First(p => p.Id == id).Title;
             }
             Content.Visible = Splitter.Visible = id != ""; foreach (ToolStripButton b in Strip.Items) b.Checked = ((Def)b.Tag).Id == id;
-            tab.ResumeLayout(true); shell.RefreshCommands();
+            tab.FixOrder(); tab.ResumeLayout(true); shell.RefreshCommands();
         }
         Control Create(string id)
         {
@@ -123,7 +125,7 @@ namespace Leafline.App
             foreach (ToolStripButton b in Strip.Items) b.Image = Icons.Get(((Def)b.Tag).Icon, s, Theme.Current);
             foreach (var p in panes.Values.OfType<INavPane>()) p.ThemeChanged();
         }
-        public void SetVisible(bool on) { Strip.Visible = on; Content.Visible = Splitter.Visible = on && Open != ""; }
+        public void SetVisible(bool on) { Strip.Visible = on; Content.Visible = Splitter.Visible = on && Open != ""; tab.FixOrder(); }
         public void Dispose() { foreach (var p in panes.Values) p.Dispose(); header.Font.Dispose(); }
     }
 }

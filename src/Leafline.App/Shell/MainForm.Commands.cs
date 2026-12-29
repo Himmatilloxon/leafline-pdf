@@ -66,8 +66,8 @@ namespace Leafline.App
             yield return Cmd("view.back", "Previous &View", N, 300, () => V.History(-1), A | Keys.Left, "back", enabled: () => V.CanGoBack);
             yield return Cmd("view.forward", "Next V&iew", N, 301, () => V.History(1), A | Keys.Right, "forward", enabled: () => V.CanGoForward);
             const string D = "View/Page Display";
-            yield return Layout("view.single", "&Single Page", 100, PageArrangement.Single, "singlepage"); yield return Layout("view.continuous", "&Continuous", 101, PageArrangement.Continuous, "continuous");
-            yield return Layout("view.twoup", "&Two Pages", 102, PageArrangement.TwoUp, "twopage"); yield return Layout("view.twocontinuous", "Two Pages C&ontinuous", 103, PageArrangement.TwoUpContinuous, "twocontinuous");
+            yield return Arrange("view.single", "&Single Page", 100, PageArrangement.Single, "singlepage"); yield return Arrange("view.continuous", "&Continuous", 101, PageArrangement.Continuous, "continuous");
+            yield return Arrange("view.twoup", "&Two Pages", 102, PageArrangement.TwoUp, "twopage"); yield return Arrange("view.twocontinuous", "Two Pages C&ontinuous", 103, PageArrangement.TwoUpContinuous, "twocontinuous");
             yield return Cmd("view.cover", "Co&ver Page in Two-Page Views", D, 200, () => { V.Cover = !V.Cover; Preferences.SetFlag("cover", V.Cover); }, icon: "cover", check: () => V.Cover);
             yield return Cmd("view.autoscroll", "&Automatic Scrolling", D, 300, () => V.ToggleAutoScroll(), C | S | Keys.H, "autoscroll", check: () => V.AutoScrolling);
             const string Z = "View/Zoom";
@@ -79,7 +79,7 @@ namespace Leafline.App
             yield return Cmd("view.select", "S&elect Tool", "View", 150, () => V.Tool = null, icon: "select", check: () => V.Tool == null); yield return Cmd("view.hand", "&Hand Tool", "View", 151, () => { if (!(V.Tool is HandTool)) V.Tool = new HandTool(); }, icon: "hand", check: () => V.Tool is HandTool);
             int o = 100; foreach (var p in NavigationHost.All) { var d = p; yield return Cmd("pane." + d.Id, d.Title, "View/Panes", o++, () => Tab.Nav.Toggle(d.Id), icon: d.Icon, check: () => Tab.Nav.Open == d.Id); }
             yield return Cmd("pane.toggle", "Show or Hide &Navigation Pane", "View/Panes", 200, () => Tab.Nav.Toggle(), Keys.F4); yield return Cmd("pane.tools", "&Tools Pane", "View/Panes", 201, () => ToggleSidePane(), S | Keys.F4, doc: false, check: () => right.Visible);
-            const string H = "View/Show or Hide"; yield return Shown("menubar", "&Menu Bar", 100, Keys.F9); yield return Shown("toolbar", "&Toolbars", 101, Keys.F8); yield return Shown("statusbar", "&Status Bar", 102, Keys.None);
+            const string H = "View/Show or Hide"; yield return ShowHide("menubar", "&Menu Bar", 100, Keys.F9); yield return ShowHide("toolbar", "&Toolbars", 101, Keys.F8); yield return ShowHide("statusbar", "&Status Bar", 102, Keys.None);
             yield return Cmd("view.fields", "Highlight Form &Fields", H, 200, () => { Preferences.SetFlag("highlightFields", !Preferences.Flag("highlightFields", true)); V.Canvas.Invalidate(); }, check: () => V.HighlightFields);
             yield return Colour("&Normal", 100, PageColorMode.Normal); yield return Colour("Ni&ght", 101, PageColorMode.Night); yield return Colour("&Sepia", 102, PageColorMode.Sepia);
             yield return ThemeCommand("&Same as Windows", 100, "system"); yield return ThemeCommand("&Light", 101, "light"); yield return ThemeCommand("&Dark", 102, "dark");
@@ -91,11 +91,11 @@ namespace Leafline.App
             yield return Cmd("help.shortcuts", "&Keyboard Shortcuts", "Help", 100, () => { using (var d = new ShortcutsDialog(commands)) d.ShowDialog(this); }, Keys.F1, "help", false);
             yield return Cmd("help.about", "&About Leafline PDF", "Help", 900, () => { using (var d = new AboutDialog()) d.ShowDialog(this); }, icon: "info", doc: false);
         }
-        AppCommand Layout(string id, string text, int order, PageArrangement a, string icon) => Cmd(id, text, "View/Page Display", order, () => { V.Arrangement = a; Preferences.SetInt("arrangement", (int)a); }, icon: icon, check: () => V.Arrangement == a);
+        AppCommand Arrange(string id, string text, int order, PageArrangement a, string icon) => Cmd(id, text, "View/Page Display", order, () => { V.Arrangement = a; Preferences.SetInt("arrangement", (int)a); }, icon: icon, check: () => V.Arrangement == a);
         AppCommand Fit(string id, string text, int order, ZoomMode? m, Keys key, string icon) => Cmd(id, text, "View/Zoom", order, () => { if (m.HasValue) V.SetZoom(m.Value); else V.SetZoom(1f); }, key, icon, check: () => m.HasValue ? V.ZoomMode == m : V.ZoomMode == ZoomMode.Custom && Math.Abs(V.Zoom - 1) < 0.001);
         AppCommand Colour(string text, int order, PageColorMode m) => Cmd("view.colours" + (int)m, text, "View/Page Colours", order, () => { Preferences.SetInt("pageColors", (int)m); foreach (var t in tabs.Tabs) t.View.ColorMode = m; }, doc: false, check: () => Preferences.Int("pageColors", 0) == (int)m);
         AppCommand ThemeCommand(string text, int order, string m) => Cmd("view.theme." + m, text, "View/Theme", order, () => { Preferences.Set("theme", m); Theme.Select(m); }, doc: false, check: () => Preferences.Get("theme", "system") == m);
-        AppCommand Shown(string key, string text, int order, Keys k) => Cmd("view." + key, text, "View/Show or Hide", order, () => { Preferences.SetFlag(key, !Preferences.Flag(key, true)); Chrome(); }, k, doc: false, check: () => Preferences.Flag(key, true));
+        AppCommand ShowHide(string key, string text, int order, Keys k) => Cmd("view." + key, text, "View/Show or Hide", order, () => { Preferences.SetFlag(key, !Preferences.Flag(key, true)); Chrome(); }, k, doc: false, check: () => Preferences.Flag(key, true));
         void Toggle<T>() where T : IViewerTool, new() { V.Tool = V.Tool is T ? null : (IViewerTool)new T(); V.Canvas.Focus(); }
         void Cycle(int d) { int n = tabs.Tabs.Count; if (n > 0) Activate(((tabs.Active < 0 ? 0 : tabs.Active) + d + n) % n); }
         SearchWindow search;
@@ -120,6 +120,7 @@ namespace Leafline.App
             Alias(Keys.Control | Keys.F4, "file.close"); Alias(Keys.Control | Keys.G, "edit.findnext"); Alias(Keys.Control | Keys.Shift | Keys.G, "edit.findprevious"); Alias(Keys.Control | Keys.Add, "view.zoomin"); Alias(Keys.Control | Keys.Subtract, "view.zoomout"); Alias(Keys.Control | Keys.F6, "window.next");
             Alias(Keys.Control | Keys.NumPad0, "view.fitpage"); Alias(Keys.Control | Keys.NumPad1, "view.actual"); Alias(Keys.Control | Keys.NumPad2, "view.fitwidth"); Alias(Keys.Control | Keys.NumPad3, "view.fitvisible"); Alias(Keys.Control | Keys.Insert, "edit.copy"); Alias(Keys.Control | Keys.Shift | Keys.Add, "view.rotateright"); Alias(Keys.Control | Keys.Shift | Keys.Subtract, "view.rotateleft");
             menu.Name = "MainMenu"; menu.AccessibleName = "Main menu"; menu.Visible = Preferences.Flag("menubar", true);
+            toolbar.Paint += (s, e) => { if (zoomBox != null && zoomBox.Visible) using (var p = new Pen(Theme.Current.Border)) e.Graphics.DrawRectangle(p, zoomBox.Bounds.X - 1, zoomBox.Bounds.Y - 1, zoomBox.Bounds.Width + 1, zoomBox.Bounds.Height + 1); };
             foreach (var n in menuNames) { var top = new ToolStripMenuItem(n) { Name = "Menu_" + Ui.Plain(n) }; string key = Ui.Plain(n); top.DropDownItems.Add("-"); top.DropDownOpening += (s, e) => FillMenu(top, key); menu.Items.Add(top); }
         }
         void Register(AppCommand c)
@@ -209,7 +210,7 @@ namespace Leafline.App
             {
                 int last = -1; foreach (var c in commands.Where(c => c.ToolbarGroup == open).OrderBy(c => c.Menu).ThenBy(c => c.Order)) { if (last >= 0 && c.Order / 100 != last) groupBar.Items.Add(new ToolStripSeparator()); last = c.Order / 100; groupBar.Items.Add(Button(c)); }
             }
-            toolbar.ResumeLayout(true); groupBar.ResumeLayout(true); toolbar.Visible = !readMode && !fullScreen && Preferences.Flag("toolbar", true); groupBar.Visible = toolbar.Visible && groupBar.Items.Count > 0;
+            toolbar.ResumeLayout(true); groupBar.ResumeLayout(true); toolbar.Visible = !readMode && !fullScreen && Preferences.Flag("toolbar", true); groupBar.Visible = toolbar.Visible && groupBar.Items.Count > 0; if (IsHandleCreated) FixOrder();
             Native.DarkControl(zoomBox.ComboBox, t.Dark); updating = false; UpdateItems(); ViewMoved();
         }
         static readonly (string, ZoomMode)[] fits = { ("Fit page", ZoomMode.FitPage), ("Fit width", ZoomMode.FitWidth), ("Fit height", ZoomMode.FitHeight), ("Fit visible", ZoomMode.FitVisible) };

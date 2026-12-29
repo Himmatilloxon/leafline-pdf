@@ -38,13 +38,14 @@ namespace Leafline.App
         }
         void Range(out int a, out int b) { a = Math.Max(0, (scroll - this.Px(4)) / CellH * Columns); b = Math.Min(Count - 1, ((scroll + Height) / CellH + 1) * Columns - 1); }
 
-        protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); if (bar == null) return; bar.SetBounds(Width - this.Px(12), 0, this.Px(12), Height); Moved(); }
+        int laidOut;
+        protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); if (bar == null) return; bar.SetBounds(Width - this.Px(12), 0, this.Px(12), Height); Moved(); if (laidOut != Height) { laidOut = Height; ScrollIntoView(lastPage); } }
         void Moved()
         {
             scroll = Math.Max(0, Math.Min(Math.Max(0, Total - Height), scroll)); bar.Set(Total, Height, scroll); Invalidate();
             if (IsHandleCreated) { pause.Stop(); pause.Start(); }
         }
-        void ScrollIntoView(int p) { var c = Cell(p); if (c.Top < 0) scroll += c.Top - this.Px(4); else if (c.Bottom > Height) scroll += c.Bottom - Height + this.Px(4); else return; Moved(); }
+        void ScrollIntoView(int p) { if (Height < CellH / 2 || p < 0 || p >= Count) return; var c = Cell(p); if (c.Top < 0) scroll += c.Top - this.Px(4); else if (c.Bottom > Height) scroll += c.Bottom - Height + this.Px(4); else return; Moved(); }
         void Follow()
         {
             if (!Visible || Count == 0) return; int p = tab.View.CurrentPage; var part = tab.View.VisiblePart(p); if (p == lastPage && part == lastPart) return;
