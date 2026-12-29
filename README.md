@@ -1,15 +1,12 @@
 # Leafline PDF
 
-A small, fast PDF reader and editor for Windows 10 and 11. It covers the everyday jobs people use Acrobat for, in a 4 MB download with nothing to install.
+A small, fast PDF reader and editor for Windows 10 and 11. It covers the everyday jobs people use Acrobat for, in an 8 MB download with nothing to install.
 
 ![Leafline PDF with a commented document](docs/images/light.png)
 
 ## Download
 
-Get the zip from [Releases](../../releases/latest), extract it anywhere and run `LeaflinePDF.exe`.
-
-- `x64`: nearly every PC
-- `x86`: 32-bit Windows
+Get the zip from [Releases](../../releases/latest), extract it anywhere and run `LeaflinePDF.exe`. The same package works on 64-bit and 32-bit Windows. Windows on ARM is untested.
 
 It uses .NET Framework 4.8, which is already part of Windows 10 (1903 and later) and Windows 11. The program is not code-signed, so Windows SmartScreen may show a warning the first time.
 
