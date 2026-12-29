@@ -14,7 +14,7 @@ namespace Leafline.App
         readonly MenuStrip menu = new MenuStrip(); readonly ToolStrip toolbar = new ToolStrip(), groupBar = new ToolStrip();
         readonly List<AppCommand> commands = new List<AppCommand>(); readonly Dictionary<string, AppCommand> byId = new Dictionary<string, AppCommand>(); readonly Dictionary<Keys, AppCommand> shortcuts = new Dictionary<Keys, AppCommand>();
         ToolStripTextBox pageBox; ToolStripLabel pageCount; ToolStripComboBox zoomBox; bool updating, refreshQueued;
-        static readonly string[] menuNames = { "&File", "&Edit", "&View", "&Tools", "&Window", "&Help" };
+        static readonly string[] menuNames = { "&File", "&Edit", "&View", "&Tools", "&Sign", "&Window", "&Help" };
         // position of submenus inside their parent, on the same scale as AppCommand.Order
         static readonly Dictionary<string, int> submenuOrder = new Dictionary<string, int> { ["View/Rotate View"] = 100, ["View/Page Navigation"] = 101, ["View/Page Display"] = 102, ["View/Zoom"] = 103, ["View/Panes"] = 200, ["View/Show or Hide"] = 201, ["View/Page Colours"] = 300, ["View/Theme"] = 301 };
 
@@ -121,8 +121,11 @@ namespace Leafline.App
             Alias(Keys.Control | Keys.NumPad0, "view.fitpage"); Alias(Keys.Control | Keys.NumPad1, "view.actual"); Alias(Keys.Control | Keys.NumPad2, "view.fitwidth"); Alias(Keys.Control | Keys.NumPad3, "view.fitvisible"); Alias(Keys.Control | Keys.Insert, "edit.copy"); Alias(Keys.Control | Keys.Shift | Keys.Add, "view.rotateright"); Alias(Keys.Control | Keys.Shift | Keys.Subtract, "view.rotateleft");
             menu.Name = "MainMenu"; menu.AccessibleName = "Main menu"; menu.Visible = Preferences.Flag("menubar", true);
             toolbar.Paint += (s, e) => { if (zoomBox != null && zoomBox.Visible) using (var p = new Pen(Theme.Current.Border)) e.Graphics.DrawRectangle(p, zoomBox.Bounds.X - 1, zoomBox.Bounds.Y - 1, zoomBox.Bounds.Width + 1, zoomBox.Bounds.Height + 1); };
-            foreach (var n in menuNames) { var top = new ToolStripMenuItem(n) { Name = "Menu_" + Ui.Plain(n) }; string key = Ui.Plain(n); top.DropDownItems.Add("-"); top.DropDownOpening += (s, e) => FillMenu(top, key); menu.Items.Add(top); }
+            // A module may name a menu the shell does not know: it goes before Window.
+            var names = menuNames.ToList(); foreach (var c in commands) { var n = c.Menu?.Split('/')[0]; if (!string.IsNullOrEmpty(n) && !names.Any(x => Ui.Plain(x) == n)) names.Insert(names.IndexOf("&Window"), n); }
+            foreach (var n in names) { var top = new ToolStripMenuItem(n) { Name = "Menu_" + Ui.Plain(n) }; string key = Ui.Plain(n); top.DropDownItems.Add("-"); top.DropDownOpening += (s, e) => FillMenu(top, key); top.Available = commands.Any(c => c.Menu == key || c.Menu != null && c.Menu.StartsWith(key + "/", StringComparison.Ordinal)); menu.Items.Add(top); }
         }
+        internal string ShortcutOwner(Keys k) => shortcuts.TryGetValue(k, out var c) ? c.Id : null;
         void Register(AppCommand c)
         {
             if (c?.Id == null || byId.ContainsKey(c.Id)) return; commands.Add(c); byId[c.Id] = c; if (c.Shortcut != Keys.None && !shortcuts.ContainsKey(c.Shortcut)) shortcuts[c.Shortcut] = c;
