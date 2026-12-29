@@ -48,14 +48,16 @@ namespace Leafline.Core
         public static byte[] Bytes(Glyph g) { var b = new byte[g.Bytes]; for (int i = 0; i < b.Length; i++) b[i] = (byte)(g.Code >> 8 * (b.Length - 1 - i)); return b; }
 
         /// <summary>Shows only some elements; the others leave a gap of the same size.</summary>
-        public ContentOp Without(Func<TextItem, bool> gone)
+        public ContentOp Without(Func<TextItem, bool> gone) => Without(Items.Select(i => i.IsGlyph && !gone(i)).ToArray());
+        public ContentOp Without(bool[] keep)
         {
             var a = new CosArray(); var run = new List<byte>(); double gap = 0;
             void Text() { if (run.Count > 0) a.Add(new CosString(run.ToArray())); run.Clear(); }
             void Gap() { if (Math.Abs(gap) > 1e-6) a.Add(Math.Round(gap, 3)); gap = 0; }
-            foreach (var i in Items)
+            for (int n = 0; n < Items.Count; n++)
             {
-                if (i.IsGlyph && !gone(i)) { Gap(); run.AddRange(Bytes(i.G)); continue; }
+                var i = Items[n];
+                if (keep[n]) { Gap(); run.AddRange(Bytes(i.G)); continue; }
                 if (run.Count > 0) Text();
                 gap += i.IsGlyph ? Number(i.Advance) : i.Adjust;
             }
@@ -115,8 +117,22 @@ namespace Leafline.Core
             var o = Run(Doc.ContentBytes(page), l, new GState { Ctm = Mx.Identity }, 0);
             if (!l.Changed) return false;
             page["Contents"] = Cos.Add(CosStream.Flate(null, ContentParser.Write(o)));
-            page["Resources"] = Prune(l); Cos.Touch(page);
+            Scan(o, l.Used); page["Resources"] = Prune(l); Cos.Touch(page);
             return true;
+        }
+
+        /// <summary>Notes the resource names in finished operators. Names that were replaced must not count.</summary>
+        private static void Scan(List<ContentOp> ops, HashSet<string> used)
+        {
+            void Add(string category, string name) { if (name != null) used.Add(category + "/" + name); }
+            foreach (var o in ops)
+                switch (o.Name)
+                {
+                    case "Do": Add("XObject", o.NameArg(0)); break; case "Tf": Add("Font", o.NameArg(0)); break; case "gs": Add("ExtGState", o.NameArg(0)); break; case "sh": Add("Shading", o.NameArg(0)); break;
+                    case "cs": case "CS": Add("ColorSpace", o.NameArg(0)); break; case "scn": case "SCN": case "sc": case "SC": Add("Pattern", o.NameArg(o.Args.Count - 1)); break;
+                    case "BDC": case "DP": Add("Properties", o.NameArg(1)); break;
+                    case "BI": Add("ColorSpace", (o.ImageDict["CS"] as CosName)?.Value); Add("ColorSpace", (o.ImageDict["ColorSpace"] as CosName)?.Value); break;
+                }
         }
 
         /// <summary>Resources that are still named, so that replaced images and forms do not stay behind.</summary>
@@ -132,9 +148,9 @@ namespace Leafline.Core
             return r;
         }
 
-        protected string Put(Level l, string category, object value, string prefix) { var n = Doc.AddResource(l.Own(), category, value, prefix); l.Used.Add(category + "/" + n); return n; }
+        protected string Put(Level l, string category, object value, string prefix) => Doc.AddResource(l.Own(), category, value, prefix);
 
-        private object Res(Level l, string category, string name) { l.Used.Add(category + "/" + name); return name == null ? null : Cos.Dict(l.Res, category)?[name]; }
+        private object Res(Level l, string category, string name) => name == null ? null : Cos.Dict(l.Res, category)?[name];
 
         private PdfFont Font(CosDict d)
         {
@@ -218,7 +234,6 @@ namespace Leafline.Core
                     case "BI":
                     {
                         var im = new ImageOp { Seq = _seq++, Op = op, S = s, Inline = true, Image = Doc.InlineImage(op, l.Res) };
-                        if (op.ImageDict["CS"] is CosName cn) Res(l, "ColorSpace", cn.Value); if (op.ImageDict["ColorSpace"] is CosName cn2) Res(l, "ColorSpace", cn2.Value);
                         Emit(op, hidden > 0 ? new List<ContentOp>() : OnImage(im, l)); continue;
                     }
                     case "Do":
@@ -265,13 +280,15 @@ namespace Leafline.Core
             try
             {
                 var ctm = Mx.From(Cos.Nums(f.Dict, "Matrix")) * s.Ctm;
-                if (!OnForm(f, ctm)) return null;
                 var own = Cos.Dict(f.Dict, "Resources"); Level l;
+                // A form without resources borrows those of the page, so its names must be seen even when it is not affected.
+                if (own != null && !OnForm(f, ctm)) return null;
                 if (own == null) { l = new Level { Res = parent.Res, Id = _levels++ }; }
                 else l = new Level { Res = own, Id = _levels++ };
                 bool copied = false; l.Own = () => { if (!copied) { var c = new CosDict(); foreach (var kv in l.Res.Items) c[kv.Key] = Cos.Resolve(kv.Value) is CosDict cd ? Copy(cd) : kv.Value; l.Res = c; copied = true; } return l.Res; };
                 var st = s.Clone(); st.Ctm = ctm;
                 var o = Run(Cos.Decode(f), l, st, depth + 1);
+                Scan(o, l.Used);
                 if (l.Changed)
                 {
                     var d = Copy(f.Dict); foreach (var k in new[] { "Filter", "DecodeParms", "Length", "F", "FFilter", "FDecodeParms", "PieceInfo", "LastModified", "Metadata", "StructParents", "StructParent" }) d[k] = null;
