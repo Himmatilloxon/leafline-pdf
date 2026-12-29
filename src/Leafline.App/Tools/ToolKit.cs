@@ -172,7 +172,7 @@ namespace Leafline.App.Tools
                 case "style.note": case "style.fileattachment": r.Color = Color.FromArgb(255, 200, 40); break;
                 case "style.underline": case "style.squiggly": r.Color = Color.FromArgb(22, 150, 72); break;
                 case "style.ink": r.Color = Color.FromArgb(30, 90, 200); r.Width = 2f; break;
-                case "style.freetext": r.Width = 1f; r.Color = Color.FromArgb(120, 120, 120); break;
+                case "style.freetext": r.Width = 1f; r.Fill = Color.White; r.Color = Color.FromArgb(120, 120, 120); break;
                 case "style.callout": r.Width = 1f; r.Fill = Color.White; break;
                 case "style.fill": r.Width = 0; r.Color = Color.Black; break;
                 case "style.mark": r.Width = 1.8f; r.Color = Color.FromArgb(20, 40, 120); break;

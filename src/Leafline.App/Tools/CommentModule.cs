@@ -69,6 +69,14 @@ namespace Leafline.App.Tools
             }, PdfPermissions.Annotate | PdfPermissions.Modify);
         }
 
+        private static void CreateLink(IAppHost host, IDocumentView view)
+        {
+            var a = new PdfAnnotation { Kind = AnnotationKind.Link, BorderWidth = 0, Color = Color.FromArgb(0, 90, 200) }; var spans = view.TextSelection.Spans.Where(x => x.Rects != null && x.Rects.Length > 0).ToArray();
+            if (spans.Length == 0 || !Kit.ConfirmSigned(host) || !Dialogs.CommentDialogs.Link(host, view, a)) return;
+            using (view.Document.BeginEdit("Create link"))
+                foreach (var x in spans) foreach (var r in x.Rects) { var l = a.Clone(); l.Page = x.Page; l.Bounds = r; view.Document.Annotations.Add(l); }
+        }
+
         public IEnumerable<ToolStripItem> GetItems(IAppHost host, PageHit hit)
         {
             var view = host.View; if (view == null) yield break;
@@ -104,14 +112,20 @@ namespace Leafline.App.Tools
                 yield return I("Underline", () => MarkupActions.Run(host, AnnotationKind.Underline), can);
                 yield return I("Strikethrough", () => MarkupActions.Run(host, AnnotationKind.StrikeOut), can);
                 yield return I("Mark for Redaction", () => MarkupActions.Run(host, AnnotationKind.Redaction), (view.Document.Permissions & PdfPermissions.Modify) != 0);
+                yield return I("Create Link…", () => CreateLink(host, view), (view.Document.Permissions & PdfPermissions.Modify) != 0);
             }
             else if (hit.IsValid)
+            {
                 yield return I("Add Note Here", () =>
                 {
                     if (!Kit.ConfirmSigned(host)) return;
                     var n = new PdfAnnotation { Kind = AnnotationKind.Note, Page = hit.Page, Contents = "", Author = host.Settings.UserName, Modified = DateTime.Now }; ToolStyle.Load(host.Settings, ToolStyle.KeyFor(n.Kind)).ApplyTo(n);
                     n.Bounds = Geo.Clamp(new RectangleF(hit.Point.X, hit.Point.Y, 20, 20), view.Document.GetPageSize(hit.Page)); n = view.Document.Annotations.Add(n); AnnotationSelection.For(view).Set(n); NotePopup.Open(host, view, n);
                 }, can);
+                var sign = new ToolStripMenuItem("Fill and Sign") { Enabled = (view.Document.Permissions & PdfPermissions.FillForms) != 0 };
+                foreach (var c in new FillSignModule().GetCommands().Where(c => c.ToolbarGroup == "sign")) { var run = c.Execute; sign.DropDownItems.Add(new ToolStripMenuItem(c.Text, null, (s, e) => Kit.Try(host, () => run(host)))); }
+                yield return sign;
+            }
         }
     }
 
