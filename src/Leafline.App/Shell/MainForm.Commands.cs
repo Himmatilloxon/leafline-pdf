@@ -125,6 +125,7 @@ namespace Leafline.App
             var names = menuNames.ToList(); foreach (var c in commands) { var n = c.Menu?.Split('/')[0]; if (!string.IsNullOrEmpty(n) && !names.Any(x => Ui.Plain(x) == n)) names.Insert(names.IndexOf("&Window"), n); }
             foreach (var n in names) { var top = new ToolStripMenuItem(n) { Name = "Menu_" + Ui.Plain(n) }; string key = Ui.Plain(n); top.DropDownItems.Add("-"); top.DropDownOpening += (s, e) => FillMenu(top, key); top.Available = commands.Any(c => c.Menu == key || c.Menu != null && c.Menu.StartsWith(key + "/", StringComparison.Ordinal)); menu.Items.Add(top); }
         }
+        internal string ShortcutOwner(Keys k) => shortcuts.TryGetValue(k, out var c) ? c.Id : null;
         void Register(AppCommand c)
         {
             if (c?.Id == null || byId.ContainsKey(c.Id)) return; commands.Add(c); byId[c.Id] = c; if (c.Shortcut != Keys.None && !shortcuts.ContainsKey(c.Shortcut)) shortcuts[c.Shortcut] = c;
