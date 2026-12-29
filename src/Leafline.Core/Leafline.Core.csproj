@@ -2,8 +2,8 @@
   <PropertyGroup><RootNamespace>Leafline.Core</RootNamespace></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8244" />
-    <!-- Pinned: 6.2.4 is the last MIT version we use; 6.5+ is AGPL-3.0. Do not upgrade. -->
-    <PackageReference Include="PDFsharp" Version="[6.2.4]" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 </Project>

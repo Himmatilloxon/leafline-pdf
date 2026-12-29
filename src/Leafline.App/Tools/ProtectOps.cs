@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+using Leafline.App.Dialogs;
+using Leafline.Core;
+
+namespace Leafline.App.Tools
+{
+    internal static class SecurityOps
+    {
+        public static void Protect(IAppHost h)
+        {
+            var doc = h.Document;
+            if (!doc.IsOwnerUnlocked) { Kit.Info(h, "Password and permissions", "This document is protected. Open it with its owner (permissions) password to change the protection."); return; }
+            if (!Kit.ConfirmSigned(h)) return;
+            using (var d = new FormDialog(h, "Password and permissions", "Save as…"))
+            {
+                var u = d.Field("Password to open", "", 1, true); var u2 = d.Field("Repeat password to open", "", 1, true);
+                var o = d.Field("Permissions password", "", 1, true); var o2 = d.Field("Repeat permissions password", "", 1, true);
+                d.Note("The permissions password lets you change these settings later. Everyone else gets the rights below.");
+                var print = d.Choice("Printing", new[] { "Allowed", "Low resolution only", "Not allowed" });
+                var change = d.Choice("Changes", new[] { "Anything", "Comments, form filling and signing", "Form filling and signing", "Only page order, insert and rotate", "Nothing" });
+                var copy = d.Tick("Allow copying text and pictures", true); var acc = d.Tick("Allow text access for screen readers", true);
+                var enc = d.Choice("Encryption", new[] { "AES 256-bit (recommended)", "AES 128-bit (for old readers)" });
+                PdfPermissions Perm()
+                {
+                    var p = PdfPermissions.None;
+                    if (print.SelectedIndex < 2) p |= PdfPermissions.Print; if (print.SelectedIndex == 0) p |= PdfPermissions.PrintHighQuality;
+                    if (copy.Checked) p |= PdfPermissions.Copy; if (acc.Checked) p |= PdfPermissions.Accessibility;
+                    switch (change.SelectedIndex)
+                    {
+                        case 0: p |= PdfPermissions.Modify | PdfPermissions.Annotate | PdfPermissions.FillForms | PdfPermissions.Assemble; break;
+                        case 1: p |= PdfPermissions.Annotate | PdfPermissions.FillForms; break;
+                        case 2: p |= PdfPermissions.FillForms; break;
+                        case 3: p |= PdfPermissions.Assemble; break;
+                    }
+                    return p;
+                }
+                d.Check(() => u.Text.Length == 0 && o.Text.Length == 0 ? "Enter a password to open, a permissions password, or both."
+                    : u.Text != u2.Text ? "The two passwords to open are not the same." : o.Text != o2.Text ? "The two permissions passwords are not the same."
+                    : Perm() != PdfPermissions.All && o.Text.Length == 0 ? "Restrictions need a permissions password." : u.Text.Length > 0 && u.Text == o.Text ? "Use two different passwords." : null);
+                d.Note("A forgotten password cannot be recovered. Restrictions rely on the reading app to respect them; only the password to open really locks the file.");
+                if (!d.Run()) return;
+                var path = Kit.AskSave(h, "Save protected document", Kit.PdfFilter, Path.GetFileName(doc.FilePath) ?? "Untitled.pdf"); if (path == null) return;
+                var sec = new PdfSecurity { UserPassword = u.Text.Length == 0 ? null : u.Text, OwnerPassword = o.Text.Length == 0 ? null : o.Text, Permissions = Perm(), Aes256 = enc.SelectedIndex == 0 };
+                if (h.RunWithProgress("Saving protected document", (p, ct) => doc.Save(path, new PdfSaveOptions { Security = sec }))) { h.RefreshCommands(); h.SetStatus("Protected document saved."); }
+            }
+        }
+
+        public static void Remove(IAppHost h)
+        {
+            var doc = h.Document; IPdfDocument owner = null;
+            try
+            {
+                if (!doc.IsOwnerUnlocked)
+                {
+                    string msg = "Removing the protection needs the owner (permissions) password.";
+                    while (owner == null)
+                        using (var d = new FormDialog(h, "Remove security", "Continue"))
+                        {
+                            d.Note(msg); var p = d.Field("Owner password", "", 1, true); d.Check(() => p.Text.Length == 0 ? "Enter the password." : null); if (!d.Run()) return;
+                            try { owner = PdfEngine.Open(doc.FilePath, p.Text); if (!owner.IsOwnerUnlocked) { owner.Dispose(); owner = null; } } catch (PdfOpenException e) when (e.Error == PdfOpenError.WrongPassword) { }
+                            msg = "That is not the owner password.";
+                        }
+                    if (doc.IsModified && !Kit.Confirm(h, "Remove security", "Unsaved changes are not included in the unprotected copy. Continue?")) return;
+                }
+                else if (!Kit.Confirm(h, "Remove security", "The new file can be opened, copied and changed by anyone, without a password. Continue?")) return;
+                var path = Kit.AskSave(h, "Save without protection", Kit.PdfFilter, Kit.BaseName(doc) + "_unprotected.pdf"); if (path == null) return;
+                if (owner != null) Kit.RequireOtherFile(path, doc);
+                var src = owner ?? doc; var o = new PdfSaveOptions { RemoveSecurity = true };
+                bool same = doc.FilePath != null && string.Equals(Path.GetFullPath(path), Path.GetFullPath(doc.FilePath), StringComparison.OrdinalIgnoreCase);
+                if (!h.RunWithProgress("Removing security", (p, ct) => { if (same) src.Save(path, o); else src.SaveCopy(path, o, p, ct); })) return;
+                if (same) { h.RefreshCommands(); h.SetStatus("Security removed."); } else h.OpenFile(path);
+            }
+            finally { owner?.Dispose(); }
+        }
+
+        public static void Sanitize(IAppHost h)
+        {
+            var doc = h.Document; int att = doc.Attachments.Get().Count, layers = doc.GetLayers().Count(l => !l.Visible), com = 0; var m = doc.GetMetadata(); var found = new List<string>();
+            if (!h.RunWithProgress("Looking for hidden information", (p, ct) =>
+            {
+                for (int i = 0; i < doc.PageCount; i++) { ct.ThrowIfCancellationRequested(); com += doc.Annotations.GetPage(i).Count(a => a.Kind != AnnotationKind.Link); p.Report(i / (double)doc.PageCount); }
+            })) return;
+            if (m != null && new[] { m.Title, m.Author, m.Subject, m.Keywords, m.Creator }.Any(x => !string.IsNullOrEmpty(x))) found.Add("document properties (title, author, …)");
+            if (att > 0) found.Add(att + (att == 1 ? " attachment" : " attachments")); if (layers > 0) found.Add(layers + (layers == 1 ? " hidden layer" : " hidden layers")); if (com > 0) found.Add(com + (com == 1 ? " comment" : " comments"));
+            using (var d = new FormDialog(h, "Remove hidden information", "Save clean copy…"))
+            {
+                d.Note(found.Count == 0 ? "Nothing obvious was found. Scripts and technical data may still be removed." : "Found: " + string.Join(", ", found) + ".");
+                d.Note("The clean copy has no document properties, attachments, scripts, comments or hidden layers. Text hidden behind pictures or outside a cropped area is not removed; use redaction for that. The open document does not change.");
+                if (!d.Run()) return;
+            }
+            var path = Kit.AskSave(h, "Save clean copy", Kit.PdfFilter, Kit.BaseName(doc) + "_clean.pdf"); if (path == null) return;
+            Kit.RequireOtherFile(path, doc);
+            if (h.RunWithProgress("Removing hidden information", (p, ct) => doc.SaveCopy(path, new PdfSaveOptions { Sanitize = true }, p, ct))) h.OpenFile(path);
+        }
+    }
+
+    internal static class RedactOps
+    {
+        private static List<PdfAnnotation> Marks(IPdfDocument doc, CancellationToken ct = default)
+        {
+            var r = new List<PdfAnnotation>();
+            for (int i = 0; i < doc.PageCount; i++) { ct.ThrowIfCancellationRequested(); r.AddRange(AnnotationCache.Get(doc, i).Where(a => a.Kind == AnnotationKind.Redaction)); }
+            return r;
+        }
+        private static PdfAnnotation Mark(IAppHost h, int page, RectangleF[] q) => MarkupActions.Build(h, AnnotationKind.Redaction, page, q, "");
+        public static void Pages(IAppHost h)
+        {
+            var doc = h.Document;
+            using (var d = new FormDialog(h, "Mark whole pages", "Mark"))
+            {
+                var p = d.Pages(doc, h.View, "Selected pages"); if (!d.Run()) return;
+                using (doc.BeginEdit("Mark pages for redaction")) foreach (var i in p.GetSet()) doc.Annotations.Add(Mark(h, i, new[] { new RectangleF(PointF.Empty, doc.GetPageSize(i)) }));
+            }
+        }
+        public static void Clear(IAppHost h)
+        {
+            var doc = h.Document; List<PdfAnnotation> m = null; if (!h.RunWithProgress("Looking for marks", (p, ct) => m = Marks(doc, ct))) return;
+            if (m.Count == 0) { h.SetStatus("There are no redaction marks."); return; }
+            using (doc.BeginEdit("Clear redaction marks")) foreach (var a in m) doc.Annotations.Delete(a.Id);
+        }
+
+        internal static readonly KeyValuePair<string, string>[] Patterns =
+        {
+            new KeyValuePair<string, string>("Words or phrases (one per line)", null),
+            new KeyValuePair<string, string>("E-mail addresses", @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"),
+            new KeyValuePair<string, string>("Phone numbers", @"(?<![\w.])(?:(?:\+?\d{1,3}[\s.\-]?)?\(\d{1,5}\)[\s.\-]?\d{2,7}(?:[\s.\-]\d{2,4}){0,4}|\+\d{1,3}[\s.\-]?\d{2,4}(?:[\s.\-]?\d{2,4}){1,4}|\d{2,4}(?:[\s.\-]\d{2,4}){2,4})(?!\w)"),
+            new KeyValuePair<string, string>("Payment card numbers", @"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)"),
+            new KeyValuePair<string, string>("Dates", @"(?<!\d)(?:\d{1,2}[./\-]\d{1,2}[./\-](?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2})(?!\d)")
+        };
+        internal static bool Luhn(string s)
+        {
+            int sum = 0, n = 0;
+            for (int i = s.Length - 1; i >= 0; i--) { if (!char.IsDigit(s[i])) continue; int v = s[i] - '0'; if (n++ % 2 == 1) { v *= 2; if (v > 9) v -= 9; } sum += v; }
+            return n >= 13 && sum % 10 == 0;
+        }
+        internal static List<SearchHit> Find(IPdfDocument doc, int kind, string words, bool whole, bool matchCase, IProgress<double> p, CancellationToken ct)
+        {
+            var hits = new List<SearchHit>();
+            if (kind == 0)
+            {
+                var list = words.Split('\n').Select(w => w.Trim()).Where(w => w.Length > 0).Distinct().ToList();
+                for (int i = 0; i < list.Count; i++) { hits.AddRange(doc.Text.Search(list[i], new SearchOptions { WholeWord = whole, MatchCase = matchCase }, 0, ct)); p?.Report((i + 1.0) / list.Count); }
+                return hits.OrderBy(x => x.Page).ThenBy(x => x.CharIndex).ToList();
+            }
+            var rx = new Regex(Patterns[kind].Value, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(20));
+            for (int i = 0; i < doc.PageCount; i++)
+            {
+                ct.ThrowIfCancellationRequested(); var t = doc.Text.GetText(i) ?? "";
+                foreach (Match m in rx.Matches(t))
+                {
+                    if (kind == 3 && !Luhn(m.Value)) continue;
+                    int a = Math.Max(0, m.Index - 20), b = Math.Min(t.Length, m.Index + m.Length + 20);
+                    hits.Add(new SearchHit { Page = i, CharIndex = m.Index, Length = m.Length, Rects = doc.Text.GetRects(i, m.Index, m.Length), Context = t.Substring(a, b - a) });
+                }
+                p?.Report((i + 1.0) / doc.PageCount);
+            }
+            return hits;
+        }
+        public static void Search(IAppHost h)
+        {
+            var doc = h.Document; int kind; string words; bool whole, mc;
+            using (var d = new FormDialog(h, "Search and mark for redaction", "Search"))
+            {
+                var k = d.Choice("Look for", Patterns.Select(p => p.Key)); var w = d.Field("Words", "", 5); var wh = d.Tick("Whole words only", true); var c = d.Tick("Match upper and lower case", false);
+                d.Edited += () => w.Enabled = wh.Enabled = c.Enabled = k.SelectedIndex == 0; d.Check(() => k.SelectedIndex == 0 && w.Text.Trim().Length == 0 ? "Type at least one word." : null);
+                if (!d.Run()) return; kind = k.SelectedIndex; words = w.Text; whole = wh.Checked; mc = c.Checked;
+            }
+            List<SearchHit> hits = null; if (!h.RunWithProgress("Searching", (p, ct) => hits = Find(doc, kind, words, whole, mc, p, ct))) return;
+            if (hits.Count == 0) { Kit.Info(h, "Search and mark", "Nothing was found. Scanned pages can only be searched after text recognition."); return; }
+            using (var d = new FormDialog(h, hits.Count + (hits.Count == 1 ? " result" : " results"), "Mark checked"))
+            {
+                var l = d.Custom(null, new CheckedListBox { Height = 260, MinimumSize = new Size(480, 260), CheckOnClick = true, IntegralHeight = false, AccessibleName = "Results" });
+                foreach (var x in hits) l.Items.Add("Page " + (x.Page + 1) + ":  " + CommentsPane.OneLine(x.Context, 90), true);
+                d.Note("Marking does not remove anything yet. Check the marks, then choose Apply Redactions."); if (!d.Run() || l.CheckedIndices.Count == 0) return;
+                using (doc.BeginEdit("Mark search results")) foreach (int i in l.CheckedIndices) if (hits[i].Rects != null && hits[i].Rects.Length > 0) doc.Annotations.Add(Mark(h, hits[i].Page, hits[i].Rects));
+                h.View.GoTo(hits[l.CheckedIndices[0]].Page);
+            }
+        }
+        public static void Apply(IAppHost h)
+        {
+            var doc = h.Document; List<PdfAnnotation> m = null; if (!h.RunWithProgress("Looking for marks", (p, ct) => m = Marks(doc, ct))) return;
+            if (m.Count == 0) { Kit.Info(h, "Apply redactions", "Nothing is marked. Use Mark Text, Mark Area or Search and Mark first."); return; }
+            int pc = m.Select(a => a.Page).Distinct().Count();
+            using (var d = new FormDialog(h, "Apply redactions", "Apply and save as…"))
+            {
+                d.Note("This permanently removes everything under " + m.Count + (m.Count == 1 ? " mark" : " marks") + " on " + pc + (pc == 1 ? " page" : " pages") + ". It cannot be undone.");
+                d.Note("The result is saved as a new file, so your original stays as it is on disk. Check the new file before you share it: words that also appear in attachments, bookmarks or document properties are not covered by the marks. Remove Hidden Information can clean those.");
+                if (!d.Run()) return;
+            }
+            var path = Kit.AskSave(h, "Save redacted document", Kit.PdfFilter, Kit.BaseName(doc) + "_redacted.pdf"); if (path == null) return;
+            Kit.RequireOtherFile(path, doc);
+            if (h.RunWithProgress("Applying redactions", (p, ct) => { doc.Annotations.ApplyRedactions(); doc.Save(path); })) h.SetStatus("Redactions applied. Saved as " + Path.GetFileName(path));
+            h.RefreshCommands();
+        }
+    }
+}

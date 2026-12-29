@@ -96,6 +96,11 @@ namespace Leafline.App
         void PaintOverlay(Graphics g, int page, Func<RectangleF, RectangleF> toClient);
     }
 
+    /// <summary>The viewer's fallback tool. The shell finds the one public implementation with a parameterless constructor and creates
+    /// one instance per view. While IDocumentView.Tool is null it gets every event before the viewer's own text selection (false = viewer
+    /// default), its Cursor is used when non-null, and its PaintOverlay is called.</summary>
+    public interface IDefaultTool : IViewerTool { }
+
     /// <summary>Persisted per user as a small key=value file; never throws on a bad file.</summary>
     public abstract class AppSettings
     {
