@@ -682,7 +682,8 @@ namespace Leafline.Core.Cos
             var entries = new SortedDictionary<int, long>();
             foreach (var kv in _xref) if (kv.Value != null && kv.Value.LogLength > 0) entries[kv.Key] = kv.Value.Offset;
             foreach (var kv in over) entries[kv.Key] = kv.Value;
-            if (entries.Count == 0) return null;
+            // After undoing everything the log still follows the original, so a section is needed even when it is empty.
+            if (Store.LogEnd == Store.BaseLength) return null;
             w.Raw("\n");
             WriteXref(w, entries, Trailer, _next, _startXref, UsesXrefStream, _header);
             w.Flush();
@@ -695,12 +696,12 @@ namespace Leafline.Core.Cos
             var t = new CosDict();
             foreach (var kv in trailer.Items) t.Items[kv.Key] = kv.Value;
             if (prev >= 0) t["Prev"] = prev;
-            long at = w.Position;
+            long at = w.Position; bool none = entries.Count == 0;
             if (!stream)
             {
                 t["Size"] = (long)size;
                 w.Raw("xref\n");
-                if (prev < 0) w.Raw("0 1\n0000000000 65535 f \n");
+                if (prev < 0 || none) w.Raw("0 1\n0000000000 65535 f \n");
                 foreach (var run in Runs(entries.Keys))
                 {
                     w.Raw(run.Key + " " + run.Value + "\n");
@@ -716,7 +717,7 @@ namespace Leafline.Core.Cos
                 t["Size"] = (long)size + 1;
                 var all = new SortedSet<int>(entries.Keys);
                 if (compressed != null) all.UnionWith(compressed.Keys);
-                if (prev < 0) all.Add(0);
+                if (prev < 0 || none) all.Add(0);
                 var index = new CosArray(); var data = new MemoryStream();
                 foreach (var run in Runs(all))
                 {

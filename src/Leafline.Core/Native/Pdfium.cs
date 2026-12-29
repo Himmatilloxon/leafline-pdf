@@ -90,6 +90,17 @@ namespace Leafline.Core.Native
         [DllImport(Dll, CallingConvention = Std)] public static extern int FPDF_RenderPage_Continue(IntPtr page, ref Pause pause);
         [DllImport(Dll, CallingConvention = Std)] public static extern void FPDF_RenderPage_Close(IntPtr page);
 
+        // ---- page objects (image decoding) ----
+        [DllImport(Dll, CallingConvention = Std)] public static extern int FPDFPage_CountObjects(IntPtr page);
+        [DllImport(Dll, CallingConvention = Std)] public static extern IntPtr FPDFPage_GetObject(IntPtr page, int index);
+        [DllImport(Dll, CallingConvention = Std)] public static extern int FPDFPageObj_GetType(IntPtr obj);
+        [DllImport(Dll, CallingConvention = Std)] public static extern IntPtr FPDFImageObj_GetBitmap(IntPtr obj);
+        [DllImport(Dll, CallingConvention = Std)] public static extern IntPtr FPDFBitmap_GetBuffer(IntPtr bmp);
+        [DllImport(Dll, CallingConvention = Std)] public static extern int FPDFBitmap_GetWidth(IntPtr bmp);
+        [DllImport(Dll, CallingConvention = Std)] public static extern int FPDFBitmap_GetHeight(IntPtr bmp);
+        [DllImport(Dll, CallingConvention = Std)] public static extern int FPDFBitmap_GetStride(IntPtr bmp);
+        [DllImport(Dll, CallingConvention = Std)] public static extern int FPDFBitmap_GetFormat(IntPtr bmp);
+
         // ---- forms (drawing only) ----
         [DllImport(Dll, CallingConvention = Std)] public static extern IntPtr FPDFDOC_InitFormFillEnvironment(IntPtr doc, IntPtr info);
         [DllImport(Dll, CallingConvention = Std)] public static extern void FPDFDOC_ExitFormFillEnvironment(IntPtr form);
