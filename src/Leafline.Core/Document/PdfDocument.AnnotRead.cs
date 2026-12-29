@@ -166,6 +166,7 @@ namespace Leafline.Core
                     if (a.Kind == AnnotationKind.Callout) a.Strokes = ReadStrokes(g, Cos.Nums(d, "CL"));
                     if (bs == null && border == null) a.BorderWidth = 1;
                     break;
+                case AnnotationKind.Note: a.IconName = Cos.Name(d, "Name"); break;
                 case AnnotationKind.Stamp: a.StampName = Cos.Text(d, "LFStamp") ?? Cos.Name(d, "Name"); break;
                 case AnnotationKind.Link: ReadTarget(d, out a.LinkPage, out _, out a.LinkUri); break;
             }

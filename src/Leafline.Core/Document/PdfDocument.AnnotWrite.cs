@@ -117,7 +117,7 @@ namespace Leafline.Core
                 NormaliseGeometry(a, old);
                 bool style = moved || a.Color.ToArgb() != old.Color.ToArgb() || a.FillColor?.ToArgb() != old.FillColor?.ToArgb() || a.Opacity != old.Opacity || a.BorderWidth != old.BorderWidth
                     || a.FontName != old.FontName || a.FontSize != old.FontSize || a.TextColor.ToArgb() != old.TextColor.ToArgb() || a.Image != null || a.AttachmentPath != null
-                    || a.Kind == AnnotationKind.Stamp && a.StampName != old.StampName || DashOps(a) != DashOps(old) || a.Kind == AnnotationKind.Redaction && (a.OverlayText ?? "") != (old.OverlayText ?? "") || a.OverlayRepeat != old.OverlayRepeat
+                    || a.Kind == AnnotationKind.Stamp && a.StampName != old.StampName || a.Kind == AnnotationKind.Note && (a.IconName ?? old.IconName) != old.IconName || DashOps(a) != DashOps(old) || a.Kind == AnnotationKind.Redaction && (a.OverlayText ?? "") != (old.OverlayText ?? "") || a.OverlayRepeat != old.OverlayRepeat
                     || (a.Kind == AnnotationKind.FreeText || a.Kind == AnnotationKind.Callout) && a.Contents != old.Contents;
                 var shift = new SizeF(a.Bounds.X - old.Bounds.X, a.Bounds.Y - old.Bounds.Y);
                 if (pure) shift = step;
@@ -425,7 +425,7 @@ namespace Leafline.Core
                     c.Add(a.Kind == AnnotationKind.Polygon ? "h " + Paint(true) : "S\n"); break;
                 }
                 case AnnotationKind.Note:
-                    d.SetName("Subtype", "Text"); d["C"] = RgbArray(a.Color); if (!d.Has("Name")) d.SetName("Name", "Comment"); if (!d.Has("Open")) d["Open"] = false;
+                    d.SetName("Subtype", "Text"); d["C"] = RgbArray(a.Color); if (!string.IsNullOrEmpty(a.IconName)) d.SetName("Name", a.IconName); else if (!d.Has("Name")) d.SetName("Name", "Comment"); if (!d.Has("Open")) d["Open"] = false;
                     DrawNote(c, a); break;
                 case AnnotationKind.FreeText: case AnnotationKind.Callout: DrawFreeText(d, a, c, g, fonts); break;
                 case AnnotationKind.Stamp: DrawStamp(d, a, c, fonts); break;
@@ -512,7 +512,20 @@ namespace Leafline.Core
         {
             double w = a.Bounds.Width, h = a.Bounds.Height; string N(double x, double y) => Mx.N(Math.Round(x * w, 3)) + " " + Mx.N(Math.Round(y * h, 3)) + " ";
             var line = Color.FromArgb(a.Color.R * 2 / 5, a.Color.G * 2 / 5, a.Color.B * 2 / 5);
-            c.Add(Rgb(a.Color, false) + Rgb(line, true) + Mx.N(Math.Max(.5, w * .045)) + " w 1 j " + N(.06, .94) + "m " + N(.94, .94) + "l " + N(.94, .3) + "l " + N(.48, .3) + "l " + N(.24, .06) + "l " + N(.24, .3) + "l " + N(.06, .3) + "l h B\n");
+            c.Add(Rgb(a.Color, false) + Rgb(line, true) + Mx.N(Math.Max(.5, w * .045)) + " w 1 j ");
+            string Poly(string end, params double[] p) { var s = ""; for (int i = 0; i < p.Length; i += 2) s += N(p[i], p[i + 1]) + (i == 0 ? "m " : "l "); return s + end + "\n"; }
+            string Ring(double x, double y, double r, string end) { double k = r * .5523; return N(x + r, y) + "m " + N(x + r, y + k) + N(x + k, y + r) + N(x, y + r) + "c " + N(x - k, y + r) + N(x - r, y + k) + N(x - r, y) + "c " + N(x - r, y - k) + N(x - k, y - r) + N(x, y - r) + "c " + N(x + k, y - r) + N(x + r, y - k) + N(x + r, y) + "c h " + end + "\n"; }
+            string thick = Mx.N(Math.Max(1, w * .09)) + " w ";
+            switch (a.IconName)
+            {
+                case "Note": c.Add(Poly("h B", .14, .94, .86, .94, .86, .28, .64, .06, .14, .06) + Poly("S", .86, .28, .64, .28, .64, .06) + Poly("S", .28, .76, .72, .76) + Poly("S", .28, .58, .72, .58) + Poly("S", .28, .4, .56, .4)); return;
+                case "Help": c.Add(Ring(.5, .5, .44, "B") + thick + "1 J " + N(.35, .64) + "m " + N(.35, .84) + N(.66, .84) + N(.66, .63) + "c " + N(.66, .5) + N(.5, .52) + N(.5, .38) + "c S\n" + Poly("S", .5, .235, .5, .23)); return;
+                case "Insert": c.Add(Poly("h B", .06, .1, .5, .9, .94, .1)); return;
+                case "Key": c.Add(Ring(.28, .5, .22, "B") + Ring(.28, .5, .07, "S") + thick + Poly("S", .5, .5, .94, .5, .94, .32) + Poly("S", .76, .5, .76, .34)); return;
+                case "NewParagraph": c.Add(Poly("h B", .16, .5, .5, .94, .84, .5) + thick + Poly("S", .3, .1, .3, .38, .7, .1, .7, .38)); return;
+                case "Paragraph": c.Add(N(.52, .92) + "m " + N(.04, .92) + N(.04, .46) + N(.52, .46) + "c h B\n" + thick + Poly("S", .86, .9, .52, .9, .52, .08) + Poly("S", .74, .9, .74, .08)); return;
+            }
+            c.Add(N(.06, .94) + "m " + N(.94, .94) + "l " + N(.94, .3) + "l " + N(.48, .3) + "l " + N(.24, .06) + "l " + N(.24, .3) + "l " + N(.06, .3) + "l h B\n");
             foreach (var y in new[] { .78, .62, .46 }) c.Add(N(.2, y) + "m " + N(y < .5 ? .6 : .8, y) + "l S\n");
         }
 

@@ -213,6 +213,8 @@ namespace Leafline.Core
         /// <summary>Lengths of dashes and gaps in points; null = solid line.</summary>
         public float[] Dash;
         public string Subject;
+        /// <summary>Note: Comment, Note, Help, Insert, Key, NewParagraph, Paragraph, or a name from the file; null = Comment.</summary>
+        public string IconName;
         /// <summary>Redaction: text printed on the filled area when the mark is applied, in TextColor and FontSize; made smaller when it does not fit.</summary>
         public string OverlayText;
         /// <summary>Redaction: repeats OverlayText until the area is full.</summary>

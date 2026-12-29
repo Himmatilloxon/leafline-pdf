@@ -135,7 +135,7 @@ namespace Leafline.App.Tools
         public float Opacity = 1f, Width = 1.5f, FontSize = 12f;
         public string FontName = "Arial";
         public Color TextColor = Color.Black;
-        public float[] Dash; public string Overlay; public bool OverlayRepeat;
+        public float[] Dash; public string Overlay; public bool OverlayRepeat; public string Icon;
 
         public static string KeyFor(AnnotationKind kind) => "style." + kind.ToString().ToLowerInvariant();
 
@@ -154,7 +154,7 @@ namespace Leafline.App.Tools
             if (int.TryParse(v[6], NumberStyles.HexNumber, ci, out c)) r.TextColor = Color.FromArgb(255, Color.FromArgb(c));
             if (v.Length < 10) return r; // written by an older version
             var d = v[7].Split(' ').Select(x => float.TryParse(x, NumberStyles.Float, ci, out float n) && n >= 0 ? n : 0).ToArray(); r.Dash = d.Sum() > 0 ? d : null;
-            r.Overlay = v[8].Length == 0 ? null : Uri.UnescapeDataString(v[8]); r.OverlayRepeat = v[9] == "1";
+            r.Overlay = v[8].Length == 0 ? null : Uri.UnescapeDataString(v[8]); r.OverlayRepeat = v[9] == "1"; if (v.Length > 10 && v[10].Length > 0) r.Icon = v[10];
             return r;
         }
         public void Save(AppSettings s, string key)
@@ -162,7 +162,7 @@ namespace Leafline.App.Tools
             var ci = CultureInfo.InvariantCulture;
             s.Set(key, string.Join("|", Color.ToArgb().ToString("X8"), Fill.HasValue ? Fill.Value.ToArgb().ToString("X8") : "-", Opacity.ToString("0.###", ci),
                 Width.ToString("0.###", ci), FontSize.ToString("0.###", ci), FontName.Replace("|", ""), TextColor.ToArgb().ToString("X8"),
-                Dash == null ? "" : string.Join(" ", Dash.Select(x => x.ToString("0.###", ci))), Uri.EscapeDataString(Overlay ?? ""), OverlayRepeat ? "1" : "0"));
+                Dash == null ? "" : string.Join(" ", Dash.Select(x => x.ToString("0.###", ci))), Uri.EscapeDataString(Overlay ?? ""), OverlayRepeat ? "1" : "0", (Icon ?? "").Replace("|", "")));
         }
         private static ToolStyle Default(string key)
         {
@@ -184,11 +184,11 @@ namespace Leafline.App.Tools
         }
         public void ApplyTo(PdfAnnotation a)
         {
-            a.Color = Color; a.FillColor = Fill; a.Opacity = Opacity; a.BorderWidth = Width; a.FontName = FontName; a.FontSize = FontSize; a.TextColor = TextColor; a.Dash = (float[])Dash?.Clone(); if (a.Kind == AnnotationKind.Redaction) { a.OverlayText = Overlay; a.OverlayRepeat = OverlayRepeat; }
+            a.Color = Color; a.FillColor = Fill; a.Opacity = Opacity; a.BorderWidth = Width; a.FontName = FontName; a.FontSize = FontSize; a.TextColor = TextColor; a.IconName = Icon; a.Dash = (float[])Dash?.Clone(); if (a.Kind == AnnotationKind.Redaction) { a.OverlayText = Overlay; a.OverlayRepeat = OverlayRepeat; }
         }
         public static ToolStyle From(PdfAnnotation a) => new ToolStyle
         {
-            Color = a.Color, Fill = a.FillColor, Opacity = a.Opacity, Width = a.BorderWidth, FontName = a.FontName ?? "Arial", FontSize = a.FontSize, TextColor = a.TextColor, Dash = (float[])a.Dash?.Clone(), Overlay = a.OverlayText, OverlayRepeat = a.OverlayRepeat
+            Color = a.Color, Fill = a.FillColor, Opacity = a.Opacity, Width = a.BorderWidth, FontName = a.FontName ?? "Arial", FontSize = a.FontSize, TextColor = a.TextColor, Dash = (float[])a.Dash?.Clone(), Overlay = a.OverlayText, OverlayRepeat = a.OverlayRepeat, Icon = a.IconName
         };
     }
 

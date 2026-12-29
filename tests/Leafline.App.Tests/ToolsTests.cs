@@ -106,7 +106,7 @@ namespace Leafline.App.Tests
         [Fact]
         public void ToolStylesKeepDashAndOverlayAndReadOldSettings()
         {
-            var f = new FileSettings(); new ToolStyle { Dash = new[] { 3f, 2.5f }, Overlay = "a|b; ж", OverlayRepeat = true }.Save(f, "style.test"); var s = ToolStyle.Load(f, "style.test"); Assert.Equal(new[] { 3f, 2.5f }, s.Dash); Assert.Equal("a|b; ж", s.Overlay); Assert.True(s.OverlayRepeat);
+            var f = new FileSettings(); new ToolStyle { Dash = new[] { 3f, 2.5f }, Overlay = "a|b; ж", OverlayRepeat = true, Icon = "Key" }.Save(f, "style.test"); var s = ToolStyle.Load(f, "style.test"); Assert.Equal(new[] { 3f, 2.5f }, s.Dash); Assert.Equal("a|b; ж", s.Overlay); Assert.True(s.OverlayRepeat); Assert.Equal("Key", s.Icon);
             f.Set("style.test", string.Join("|", f.Get("style.test").Split('|').Take(7))); s = ToolStyle.Load(f, "style.test"); Assert.Null(s.Dash); Assert.Null(s.Overlay); f.Set("style.test", null);
         }
 
