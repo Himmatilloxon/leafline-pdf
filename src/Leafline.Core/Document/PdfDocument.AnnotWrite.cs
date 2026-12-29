@@ -272,15 +272,15 @@ namespace Leafline.Core
         private void AddState(CosDict page, int pageIndex, CosRef target, PdfAnnotation a)
         {
             var t = (CosDict)Cos.Resolve(target);
-            var id = Guid.NewGuid().ToString("N"); var status = string.IsNullOrEmpty(a.ReviewStatus) ? "None" : a.ReviewStatus;
+            var by = string.IsNullOrEmpty(a.StatusAuthor) ? Cos.Text(t, "T") : a.StatusAuthor; var id = Guid.NewGuid().ToString("N"); var status = string.IsNullOrEmpty(a.ReviewStatus) ? "None" : a.ReviewStatus;
             if (!new[] { "Accepted", "Rejected", "Completed", "Cancelled", "None" }.Contains(status)) throw new PdfException("\"" + status + "\" is not a review status.");
             var arr = OwnAnnots(page);
             // One record is enough for us: drop our author's earlier ones.
             var gone = new HashSet<int>();
-            foreach (var x in arr.Items) if (x is CosRef r && Cos.Resolve(x) is CosDict sd && IsStateReply(sd) && sd["IRT"] is CosRef ir && ir.Num == target.Num && Cos.Text(sd, "StateModel") != "Marked" && Cos.Text(sd, "T") == Cos.Text(t, "T")) gone.Add(r.Num);
+            foreach (var x in arr.Items) if (x is CosRef r && Cos.Resolve(x) is CosDict sd && IsStateReply(sd) && sd["IRT"] is CosRef ir && ir.Num == target.Num && Cos.Text(sd, "StateModel") != "Marked" && Cos.Text(sd, "T") == by) gone.Add(r.Num);
             arr.Items.RemoveAll(x => x is CosRef r && gone.Contains(r.Num));
             var d = new CosDict().SetName("Type", "Annot").SetName("Subtype", "Text").Set("Rect", Cos.Resolve(t["Rect"])).Set("P", new CosRef(PageNum(pageIndex))).SetText("NM", id)
-                .Set("F", 30L).Set("IRT", target).SetText("StateModel", "Review").SetText("State", status).SetText("T", Cos.Text(t, "T")).SetText("Contents", status + " set by " + (Cos.Text(t, "T") ?? "reviewer"))
+                .Set("F", 30L).Set("IRT", target).SetText("StateModel", "Review").SetText("State", status).SetText("T", by).SetText("Contents", status + " set by " + (by ?? "reviewer"))
                 .SetText("M", CosText.Date(DateTime.Now)).SetText("CreationDate", CosText.Date(DateTime.Now));
             arr.Add(Cos.Add(d));
         }

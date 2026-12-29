@@ -186,6 +186,7 @@ namespace Leafline.Core
         public string LinkUri; public int LinkPage = -1;    // Link
         public string ReplyToId;                            // /IRT
         public string ReviewStatus;                         // Accepted, Rejected, Completed, Cancelled or null
+        public string StatusAuthor;                         // input only: who sets ReviewStatus; null = Author
         public bool Locked;
         public PdfAnnotation Clone() { return (PdfAnnotation)MemberwiseClone(); }
     }

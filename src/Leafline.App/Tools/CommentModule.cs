@@ -98,7 +98,7 @@ namespace Leafline.App.Tools
                     yield return I("Reply…", () => CommentActions.Reply(host, view.Document, a), can);
                     var status = new ToolStripMenuItem("Set Status") { Enabled = can };
                     foreach (var s in new[] { null, "Accepted", "Rejected", "Completed", "Cancelled" })
-                        status.DropDownItems.Add(new ToolStripMenuItem(s ?? "None", null, (o, e) => Kit.Try(host, () => CommentActions.SetStatus(view.Document, a, s))) { Checked = a.ReviewStatus == s });
+                        status.DropDownItems.Add(new ToolStripMenuItem(s ?? "None", null, (o, e) => Kit.Try(host, () => CommentActions.SetStatus(view.Document, a, s, host.Settings.UserName))) { Checked = a.ReviewStatus == s });
                     yield return status;
                 }
                 yield return I("Properties…", () => { AnnotationSelection.For(view).Set(a); CommentActions.Properties(host); }, can);
@@ -174,7 +174,7 @@ namespace Leafline.App.Tools
                 if (d.Run()) doc.Annotations.Add(new PdfAnnotation { Kind = AnnotationKind.Note, Page = parent.Page, Bounds = new RectangleF(parent.Bounds.Location, new SizeF(20, 20)), ReplyToId = parent.Id, Contents = t.Text.Replace("\r\n", "\n"), Author = host.Settings.UserName, Modified = DateTime.Now });
             }
         }
-        public static void SetStatus(IPdfDocument doc, PdfAnnotation a, string status) { var c = Geo.Copy(a); c.ReviewStatus = status; doc.Annotations.Update(c); }
+        public static void SetStatus(IPdfDocument doc, PdfAnnotation a, string status, string by) { var c = Geo.Copy(a); c.ReviewStatus = status; c.StatusAuthor = by; doc.Annotations.Update(c); }
 
         public static void Properties(IAppHost host)
         {

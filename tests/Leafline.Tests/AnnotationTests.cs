@@ -161,7 +161,7 @@ namespace Leafline.Tests
                 var a = d.Annotations.Add(Make(AnnotationKind.Rectangle, 0, new RectangleF(50, 50, 60, 60)));
                 var r = d.Annotations.Add(new PdfAnnotation { Kind = AnnotationKind.Note, Page = 0, ReplyToId = a.Id, Contents = "Ответ", Author = "B" });
                 a = d.Annotations.GetPage(0).First(); a.ReviewStatus = "Accepted"; d.Annotations.Update(a);
-                a.ReviewStatus = "Rejected"; d.Annotations.Update(a);
+                a.ReviewStatus = "Rejected"; a.StatusAuthor = "Second Reviewer"; d.Annotations.Update(a);
                 d.Save(w["r.pdf"]);
                 using (var e = PdfEngine.Open(w["r.pdf"]))
                 {

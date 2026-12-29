@@ -51,7 +51,7 @@ namespace Leafline.App
         void Follow()
         {
             if (!Visible || Count == 0) return; int p = tab.View.CurrentPage; var part = tab.View.VisiblePart(p); if (p == lastPage && part == lastPart) return;
-            if (p != lastPage) { lastPage = p; if (!leading) { focus = anchor = p; if (selected.Count <= 1 && !selected.Contains(p)) selected.Clear(); } if (!dragging) ScrollIntoView(p); }
+            if (p != lastPage) { lastPage = p; if (!leading) { focus = anchor = p; if (selected.Contains(p)) moved = false; else if (!moved && selected.Count <= 1) selected.Clear(); } if (!dragging) ScrollIntoView(p); }
             lastPart = part; Invalidate();
         }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible) { lastPage = -1; Follow(); Moved(); } else RenderWorker.Submit(this, null); }
@@ -120,7 +120,8 @@ namespace Leafline.App
             }
             Invalidate();
         }
-        void Single(int p) { selected.Clear(); selected.Add(p); anchor = focus = p; Invalidate(); }
+        bool moved; // the selection follows pages that were just moved until the user selects or scrolls to something else
+        void Single(int p) { moved = false; selected.Clear(); selected.Add(p); anchor = focus = p; Invalidate(); }
         bool CanArrange => (doc.Permissions & (PdfPermissions.Assemble | PdfPermissions.Modify)) != 0;
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -150,7 +151,7 @@ namespace Leafline.App
             if (pages.Length == hi - lo + 1 && insertBefore >= lo && insertBefore <= hi + 1) return; // stays where it is
             if (!shell.ConfirmSignatureChange()) return; int first = insertBefore - pages.Count(p => p < insertBefore); int shown = Array.IndexOf(pages, tab.View.CurrentPage);
             try { doc.Pages.Move(pages, insertBefore); } catch (Exception ex) { shell.ShowError(ex.Message); return; }
-            this.Post(() => { selected.Clear(); for (int i = 0; i < pages.Length; i++) selected.Add(first + i); anchor = focus = first; if (shown >= 0) tab.View.GoTo(first + shown); /* the view stays with the page that moved */ Invalidate(); });
+            this.Post(() => { moved = true; selected.Clear(); for (int i = 0; i < pages.Length; i++) selected.Add(first + i); anchor = focus = first; if (shown >= 0) tab.View.GoTo(first + shown); /* the view stays with the page that moved */ Invalidate(); });
         }
         protected override void OnMouseWheel(MouseEventArgs e) { if ((ModifierKeys & Keys.Control) != 0) Enlarge(e.Delta > 0); else { scroll -= e.Delta * this.Px(90) / 120; Moved(); } }
         void Enlarge(bool more)
@@ -209,7 +210,7 @@ namespace Leafline.App
             {
                 case ChangeKind.Page: case ChangeKind.Annotations: case ChangeKind.FormFields:
                     if (e.Pages != null) cache.RemoveWhere(this, x => e.Pages.Contains(x.Key.Page)); else version++; break;
-                case ChangeKind.Structure: case ChangeKind.Reloaded: version++; selected.Clear(); cache.RemoveWhere(this, x => true); lastPage = tab.View.CurrentPage; break;
+                case ChangeKind.Structure: case ChangeKind.Reloaded: version++; moved = false; selected.Clear(); cache.RemoveWhere(this, x => true); lastPage = tab.View.CurrentPage; break;
                 default: return;
             }
             Moved();

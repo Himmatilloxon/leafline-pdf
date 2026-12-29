@@ -60,6 +60,20 @@ namespace Leafline.App
             }
             ApplyTo(root, t);
         }
+        /// <summary>Windows draws disabled text almost black on dark backgrounds; draw it again in a readable colour.</summary>
+        static void DisabledText(object sender, PaintEventArgs e)
+        {
+            var c = (Control)sender; if (c.Enabled || c.Text.Length == 0 || !Current.Dark) return;
+            var r = c.ClientRectangle; var flags = TextFormatFlags.WordBreak | TextFormatFlags.HidePrefix; ContentAlignment a;
+            if (c is Label l) { if (l.Image != null) return; a = l.TextAlign; r = new Rectangle(l.Padding.Left, l.Padding.Top, r.Width - l.Padding.Horizontal, r.Height - l.Padding.Vertical); if (!l.UseMnemonic) flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix; }
+            else if (c is Button b) { if (b.Image != null) return; a = b.TextAlign; r.Inflate(-2, -2); }
+            else { a = ContentAlignment.MiddleLeft; int glyph = 16 * c.DeviceDpi / 96; r.X += glyph; r.Width -= glyph; }
+            using (var back = new SolidBrush(c.BackColor)) e.Graphics.FillRectangle(back, r);
+            if ((a & (ContentAlignment.TopCenter | ContentAlignment.MiddleCenter | ContentAlignment.BottomCenter)) != 0) flags |= TextFormatFlags.HorizontalCenter;
+            else if ((a & (ContentAlignment.TopRight | ContentAlignment.MiddleRight | ContentAlignment.BottomRight)) != 0) flags |= TextFormatFlags.Right;
+            if ((a & (ContentAlignment.MiddleLeft | ContentAlignment.MiddleCenter | ContentAlignment.MiddleRight)) != 0) flags |= TextFormatFlags.VerticalCenter | (c is Button || !(c is Label) ? TextFormatFlags.SingleLine : 0);
+            TextRenderer.DrawText(e.Graphics, c.Text, c.Font, r, Current.SubtleText, flags);
+        }
         static void ApplyTo(Control c, Theme t)
         {
             if (Equals(c.Tag, "notheme")) return;
@@ -91,6 +105,7 @@ namespace Leafline.App
                 case GroupBox gb: gb.ForeColor = t.Text; break;
                 case TabPage tp: tp.UseVisualStyleBackColor = !t.Dark; if (t.Dark) tp.BackColor = t.Window; tp.ForeColor = t.Text; break;
             }
+            if (c is Label || c is ButtonBase) { c.Paint -= DisabledText; if (t.Dark) c.Paint += DisabledText; }
             if (c.ContextMenuStrip != null) c.ContextMenuStrip.Renderer = Renderer;
             foreach (Control k in c.Controls) ApplyTo(k, t);
             c.Invalidate();

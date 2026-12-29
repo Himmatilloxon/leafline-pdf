@@ -63,7 +63,7 @@ namespace Leafline.App.Tools
             ToolStripMenuItem I(string t, Action act, bool on) => new ToolStripMenuItem(t, null, (s, e) => Kit.Try(_host, act)) { Enabled = on };
             yield return I("Open", () => CommentActions.Open(_host, _view, a), true); yield return I("Reply…   R", () => CommentActions.Reply(_host, doc, a), can);
             var st = new ToolStripMenuItem("Set Status") { Enabled = can && a.ReplyToId == null };
-            foreach (var x in new[] { null, "Accepted", "Rejected", "Completed", "Cancelled" }) st.DropDownItems.Add(new ToolStripMenuItem(x ?? "None", null, (s, e) => Kit.Try(_host, () => CommentActions.SetStatus(doc, a, x))) { Checked = x == a.ReviewStatus }); yield return st;
+            foreach (var x in new[] { null, "Accepted", "Rejected", "Completed", "Cancelled" }) st.DropDownItems.Add(new ToolStripMenuItem(x ?? "None", null, (s, e) => Kit.Try(_host, () => CommentActions.SetStatus(doc, a, x, _host.Settings.UserName))) { Checked = x == a.ReviewStatus }); yield return st;
             yield return I("Copy Text", () => { if (!string.IsNullOrEmpty(a.Contents)) Clipboard.SetText(a.Contents); }, !string.IsNullOrEmpty(a.Contents)); yield return I("Delete", () => { if (Kit.ConfirmSigned(_host)) doc.Annotations.Delete(a.Id); }, can && !a.Locked);
         }
         private void ListKey(object sender, KeyEventArgs e)
