@@ -24,7 +24,17 @@ Everything runs on your PC. The program makes no network connections of its own.
 
 ## Lightweight
 
-@@PERF@@
+Measured on the same laptop (Core i5-8365U, 16 GB, Windows 11):
+
+| | Leafline PDF 1.0 | Acrobat DC 21.007 |
+|---|---|---|
+| Memory, 5-page file | 50 MB | 150 MB |
+| Memory, 1000-page file | 53 MB | 229 MB |
+| Processes | 1 | 6 |
+| Processor use when idle | about 0 % | 6-7 % of one core |
+| Size on disk | 16 MB | 1.4 GB |
+
+Leafline shows the first page about 0.3 seconds after it starts, for the 1000-page file too. Startup times are not in the table because the two were not measured the same way. It has not been tested on low-end hardware; limited to a single processor core, an earlier build took about 2 seconds.
 
 ## Limits worth knowing
 
@@ -33,7 +43,7 @@ Everything runs on your PC. The program makes no network connections of its own.
 - Word export keeps paragraphs and pictures, not tables or columns.
 - XFA forms and form scripts (JavaScript) do not run.
 - Added text in right-to-left and complex scripts is not shaped properly.
-- After redacting, look through the saved file before you share it. Search-and-redact shows its marks first so you can check them.
+- After redacting, look through the saved file before you share it. Search-and-redact shows its marks first so you can check them, and looks for leftovers afterwards, but no check can read words inside pictures or text drawn as shapes.
 
 ## Build
 
