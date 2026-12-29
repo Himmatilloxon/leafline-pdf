@@ -46,13 +46,13 @@ namespace Leafline.Tests
             { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8 };
             using (var x = Process.Start(p))
             {
-                var err = x.StandardError.ReadToEndAsync();
-                var o = x.StandardOutput.ReadToEndAsync();
+                // Own threads: with many tests at once the thread pool may have none free for a long time.
+                string o = "", err = ""; var t1 = new Thread(() => o = x.StandardOutput.ReadToEnd()) { IsBackground = true }; var t2 = new Thread(() => err = x.StandardError.ReadToEnd()) { IsBackground = true }; t1.Start(); t2.Start();
                 // A stuck helper must fail its test and not hold up the whole run.
                 if (!x.WaitForExit(TimeoutMs)) { try { x.Kill(); } catch (InvalidOperationException) { } throw new TimeoutException("python did not finish within " + TimeoutMs / 1000 + " s: " + script); }
-                if (!System.Threading.Tasks.Task.WaitAll(new System.Threading.Tasks.Task[] { o, err }, 10000)) throw new TimeoutException("python left its output open: " + script);
-                if (x.ExitCode != 0) throw new Exception("python failed: " + err.Result);
-                return o.Result;
+                if (!t1.Join(30000) || !t2.Join(30000)) throw new TimeoutException("python left its output open: " + script);
+                if (x.ExitCode != 0) throw new Exception("python failed: " + err);
+                return o;
             }
         }
 
@@ -60,6 +60,9 @@ namespace Leafline.Tests
             (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(System.IO.File.ReadAllText(File("manifest.json"), Encoding.UTF8))["files"]);
         public static Dictionary<string, object> Facts(string name) => (Dictionary<string, object>)ManifestLazy.Value[name];
     }
+
+    /// <summary>Tests that measure time or memory run alone, after all others.</summary>
+    [Xunit.CollectionDefinition("alone", DisableParallelization = true)] public class Alone { }
 
     public sealed class Work : IDisposable
     {

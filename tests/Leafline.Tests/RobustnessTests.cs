@@ -12,6 +12,7 @@ using Xunit;
 
 namespace Leafline.Tests
 {
+    [Collection("alone")]
     public class RobustnessTests
     {
         [DllImport("user32.dll")] private static extern int GetGuiResources(IntPtr process, int flags);
@@ -51,8 +52,8 @@ namespace Leafline.Tests
             using (var p = Process.GetCurrentProcess())
             {
                 long was = Private(); int gdi = GetGuiResources(p.Handle, 0); for (int i = 0; i < 20; i++) Round(); long grown = Private() - was;
-                // Other test classes run in the same process, so the limit is wider than the 5 MB of the plan; a leak would be hundreds of MB.
-                Assert.True(grown < 60L << 20, grown / 1048576 + " MB"); Assert.InRange(GetGuiResources(p.Handle, 0) - gdi, -1000, 30);
+                // The plan allows 5 MB; the garbage collector's own reserve adds some noise.
+                Assert.True(grown < 15L << 20, grown / 1048576 + " MB"); Assert.InRange(GetGuiResources(p.Handle, 0) - gdi, -1000, 5);
             }
         }
 
