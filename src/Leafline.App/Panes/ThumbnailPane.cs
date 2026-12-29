@@ -23,6 +23,8 @@ namespace Leafline.App
             tab.View.ViewChanged += Follow; lastPage = focus = anchor = tab.View.CurrentPage;
             ContextMenuStrip = new ContextMenuStrip(); ContextMenuStrip.Items.Add("-"); ContextMenuStrip.Opening += (s, e) => { BuildMenu(); e.Cancel = false; };
         }
+        /// <summary>The pane was used last. Unlike Focused this survives switching to another window, so the selection is not lost.</summary>
+        bool leading;
         int Count => tab.View.PageCount;
         int CellW => this.Px(size) + this.Px(16);
         int CellH => this.Px(size) * 5 / 4 + this.Px(30);
@@ -49,7 +51,7 @@ namespace Leafline.App
         void Follow()
         {
             if (!Visible || Count == 0) return; int p = tab.View.CurrentPage; var part = tab.View.VisiblePart(p); if (p == lastPage && part == lastPart) return;
-            if (p != lastPage) { lastPage = p; if (!Focused) { focus = anchor = p; if (selected.Count <= 1 && !selected.Contains(p)) selected.Clear(); } if (!dragging) ScrollIntoView(p); }
+            if (p != lastPage) { lastPage = p; if (!leading) { focus = anchor = p; if (selected.Count <= 1 && !selected.Contains(p)) selected.Clear(); } if (!dragging) ScrollIntoView(p); }
             lastPart = part; Invalidate();
         }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible) { lastPage = -1; Follow(); Moved(); } else RenderWorker.Submit(this, null); }
@@ -104,7 +106,7 @@ namespace Leafline.App
         // ---------- mouse ----------
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            Focus(); down = e.Location; downPage = PageAt(e.Location); dragging = boxDrag = pendingSingle = false;
+            leading = true; Focus(); down = e.Location; downPage = PageAt(e.Location); dragging = boxDrag = pendingSingle = false;
             if (downPage < 0) { selected.Clear(); Invalidate(); return; }
             if (e.Button == MouseButtons.Right) { if (!selected.Contains(downPage)) Single(downPage); return; }
             if (e.Button != MouseButtons.Left) return;
@@ -198,8 +200,8 @@ namespace Leafline.App
             }
             m.Items.Add(new ToolStripSeparator()); m.Items.Add("Select all", null, (s, a) => SelectAll()); m.Items.Add("Larger thumbnails", null, (s, a) => Enlarge(true)); m.Items.Add("Smaller thumbnails", null, (s, a) => Enlarge(false));
         }
-        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
-        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); leading = true; Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); this.Post(() => { if (!Focused && Form.ActiveForm == FindForm()) leading = false; }); }
 
         public void DocumentChanged(DocumentChangedEventArgs e)
         {
