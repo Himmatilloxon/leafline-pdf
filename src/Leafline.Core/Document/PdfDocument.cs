@@ -24,7 +24,7 @@ namespace Leafline.Core
         private CosCrypt _protection;          // applied by the next full save
         private byte[] _fileId;
         private int _pageCount;
-        private bool _signedBase, _forceFull, _rebuilt;
+        private bool _signedBase, _forceFull;
 
         public string FilePath { get; private set; }
         public event EventHandler<DocumentChangedEventArgs> Changed;
@@ -86,7 +86,7 @@ namespace Leafline.Core
                 if (pages.Count == 0) throw new PdfOpenException(PdfOpenError.Corrupt, "This document has no readable pages.");
                 FlattenTree(pages);
                 Cos.Commit();
-                _stale = true; _rebuilt = true;
+                _stale = true;
                 Refresh();
             }
             _signedBase = DetectSignatures();
@@ -106,7 +106,7 @@ namespace Leafline.Core
             Store = fixedStore;
             Cos = CosDocument.Open(fixedStore, _password);
             old.Dispose();
-            _rebuilt = true;
+           
         }
 
         // ------------------------------------------------------------ access to the two views
@@ -308,7 +308,7 @@ namespace Leafline.Core
 
         // ------------------------------------------------------------ edits and undo
 
-        private sealed class UndoStep { public string Label; public CosRevision Rev; public List<DocumentChangedEventArgs> Events = new List<DocumentChangedEventArgs>(); public int Before, After; public bool Redaction; }
+        private sealed class UndoStep { public string Label; public CosRevision Rev; public List<DocumentChangedEventArgs> Events = new List<DocumentChangedEventArgs>(); public int Before, After; }
         private readonly List<UndoStep> _undo = new List<UndoStep>(), _redo = new List<UndoStep>();
         private const int MaxUndo = 200;
         private int _state, _savedState, _stateCounter, _groupDepth;

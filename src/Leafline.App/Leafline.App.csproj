@@ -7,6 +7,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+  <!-- Framework assemblies, loaded only when used: read aloud (System.Speech), DPAPI for saved signatures (System.Security). -->
+  <ItemGroup><Reference Include="System.Speech" /><Reference Include="System.Security" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="app.ico" LogicalName="app.ico" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Leafline.App.Tests" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\Leafline.Core\Leafline.Core.csproj" /></ItemGroup>

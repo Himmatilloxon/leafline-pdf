@@ -84,14 +84,22 @@ namespace Leafline.Tests
         public static double Diff(Bitmap a, Bitmap b)
         {
             Assert.Equal(a.Size, b.Size);
-            int n = 0;
-            for (int y = 0; y < a.Height; y++) for (int x = 0; x < a.Width; x++) if (!a.GetPixel(x, y).IsNear(b.GetPixel(x, y), 40)) n++;
+            int n = 0; Color[] pa = Pixels(a), pb = Pixels(b);
+            for (int i = 0; i < pa.Length; i++) if (!pa[i].IsNear(pb[i], 40)) n++;
             return n / (double)(a.Width * a.Height);
+        }
+        public static Color[] Pixels(Bitmap b)
+        {
+            var d = b.LockBits(new Rectangle(Point.Empty, b.Size), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var v = new int[b.Width * b.Height];
+            System.Runtime.InteropServices.Marshal.Copy(d.Scan0, v, 0, v.Length); b.UnlockBits(d);
+            return Array.ConvertAll(v, Color.FromArgb);
         }
         public static int Count(Bitmap b, Rectangle r, Func<Color, bool> f)
         {
             int n = 0; r.Intersect(new Rectangle(Point.Empty, b.Size));
-            for (int y = r.Top; y < r.Bottom; y++) for (int x = r.Left; x < r.Right; x++) if (f(b.GetPixel(x, y))) n++;
+            var p = Pixels(b);
+            for (int y = r.Top; y < r.Bottom; y++) for (int x = r.Left; x < r.Right; x++) if (f(p[y * b.Width + x])) n++;
             return n;
         }
 

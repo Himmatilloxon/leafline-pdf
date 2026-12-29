@@ -18,12 +18,7 @@ namespace Leafline.Core
         public PdfMetadata GetMetadata() => throw new NotImplementedException();
         public void SetMetadata(PdfMetadata metadata) => throw new NotImplementedException();
         public IReadOnlyList<PdfSignatureInfo> GetSignatures() => throw new NotImplementedException();
-        PdfAnnotation IPdfAnnotations.Add(PdfAnnotation annotation) => throw new NotImplementedException();
-        void IPdfAnnotations.Update(PdfAnnotation annotation) => throw new NotImplementedException();
-        void IPdfAnnotations.Delete(string id) => throw new NotImplementedException();
-        byte[] IPdfAnnotations.GetAttachment(string id) => throw new NotImplementedException();
         void IPdfAnnotations.ApplyRedactions() => throw new NotImplementedException();
-        void IPdfAnnotations.FlattenAll() => throw new NotImplementedException();
         bool IPdfForms.HasForm => false;
         bool IPdfForms.HasXfa => false;
         IReadOnlyList<PdfFormField> IPdfForms.GetPage(int page) => new PdfFormField[0];

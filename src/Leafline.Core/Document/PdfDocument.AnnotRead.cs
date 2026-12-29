@@ -154,7 +154,7 @@ namespace Leafline.Core
                     a.FontName = Cos.Text(d, "LFFont") ?? DsFamily(Cos.Text(d, "DS")) ?? Fonts.FontNames.FromResource(fn);
                     var rd = Cos.Nums(d, "RD");
                     if (rd != null && rd.Length >= 4 && !rect.IsEmpty && rd[0] + rd[2] < rect.W && rd[1] + rd[3] < rect.H && a.Kind == AnnotationKind.Callout)
-                        a.Bounds = g.ToPageRect(new Box(rect.X0 + rd[0], rect.Y0 + rd[1], rect.X1 - rd[2], rect.Y1 - rd[3]));
+                        a.Bounds = g.ToPageRect(new Box(rect.X0 + rd[0], rect.Y0 + rd[3], rect.X1 - rd[2], rect.Y1 - rd[1]));
                     if (a.Kind == AnnotationKind.Callout) a.Strokes = ReadStrokes(g, Cos.Nums(d, "CL"));
                     if (bs == null && border == null) a.BorderWidth = 1;
                     break;
