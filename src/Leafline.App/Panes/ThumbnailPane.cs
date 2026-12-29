@@ -146,9 +146,9 @@ namespace Leafline.App
         {
             var pages = selected.ToArray(); if (pages.Length == 0) return; int lo = pages[0], hi = pages[pages.Length - 1];
             if (pages.Length == hi - lo + 1 && insertBefore >= lo && insertBefore <= hi + 1) return; // stays where it is
-            if (!shell.ConfirmSignatureChange()) return; int first = insertBefore - pages.Count(p => p < insertBefore);
+            if (!shell.ConfirmSignatureChange()) return; int first = insertBefore - pages.Count(p => p < insertBefore); int shown = Array.IndexOf(pages, tab.View.CurrentPage);
             try { doc.Pages.Move(pages, insertBefore); } catch (Exception ex) { shell.ShowError(ex.Message); return; }
-            this.Post(() => { selected.Clear(); for (int i = 0; i < pages.Length; i++) selected.Add(first + i); anchor = focus = first; Invalidate(); });
+            this.Post(() => { selected.Clear(); for (int i = 0; i < pages.Length; i++) selected.Add(first + i); anchor = focus = first; if (shown >= 0) tab.View.GoTo(first + shown); /* the view stays with the page that moved */ Invalidate(); });
         }
         protected override void OnMouseWheel(MouseEventArgs e) { if ((ModifierKeys & Keys.Control) != 0) Enlarge(e.Delta > 0); else { scroll -= e.Delta * this.Px(90) / 120; Moved(); } }
         void Enlarge(bool more)
