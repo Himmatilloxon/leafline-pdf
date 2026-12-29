@@ -125,6 +125,12 @@ namespace Leafline.Core
                     , bits));
             }
             CosDict Dict(string cs) => new CosDict().SetName("Type", "XObject").SetName("Subtype", "Image").Set("Width", (long)w).Set("Height", (long)h).SetName("ColorSpace", cs).Set("BitsPerComponent", 8L);
+            if (jpegQuality > 0 && !transparent && (long)w * h > 4000000)
+            {
+                // Packing a large scan without loss takes seconds; a sample of rows tells whether that would be smaller at all.
+                int line = w * (gray ? 1 : 3), rows = Math.Min(h, 96); var some = new byte[line * rows]; for (int i = 0; i < rows; i++) Buffer.BlockCopy(rgb, (int)((long)i * h / rows) * line, some, i * line, line);
+                var j = ToGrayAwareJpeg(bmp, jpegQuality, out bool jg); if (j.Length < (double)CosStream.Flate(null, some).Raw.Length * h / rows) return Cos.Add(new CosStream(Dict(jg ? "DeviceGray" : "DeviceRGB").SetName("Filter", "DCTDecode")) { Raw = j });
+            }
             var s = CosStream.Flate(Dict(gray ? "DeviceGray" : "DeviceRGB"), rgb);
             // Photographs are far smaller as JPEG; drawings and signatures stay lossless.
             if (!transparent && (jpegQuality > 0 || s.Raw.Length > 400000))

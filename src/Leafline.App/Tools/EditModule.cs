@@ -64,6 +64,10 @@ namespace Leafline.App.Tools
         private static PointF[] Corners(RectangleF b) => new[] { new PointF(b.Left, b.Top), new PointF(b.Right, b.Top), new PointF(b.Right, b.Bottom), new PointF(b.Left, b.Bottom) };
         public override bool MouseDown(PageHit hit, MouseEventArgs e)
         {
+            if (InPlaceEditor.IsOpen && e.Button == MouseButtons.Left && hit.IsValid && _scan.ContainsKey(hit.Page)) // from line to line with one click
+            {
+                InPlaceEditor.CommitActive(); if (_scan.TryGetValue(hit.Page, out var next) && next.Any(l => RectangleF.Inflate(l.Box, 2, 2).Contains(hit.Point))) ClickScan(hit.Page, hit.Point); return true;
+            }
             if (!base.MouseDown(hit, e)) return false; if (!Dragging) return true; _handle = -1; _moved = false; _down = e.Location;
             if (_obj != null && _obj.Page == Page) { var c = Corners(_obj.Bounds); float t = Tol(7); for (int i = 0; i < 4; i++) if (Math.Abs(c[i].X - Start.X) < t && Math.Abs(c[i].Y - Start.Y) < t) _handle = i; }
             if (_handle < 0) { int old = _obj?.Page ?? -1; _obj = Doc.Content.HitTestObject(Page, Start, Tol(3)); if (old >= 0) View.InvalidatePage(old); }
@@ -116,7 +120,7 @@ namespace Leafline.App.Tools
             InPlaceEditor.Open(view, page, line.Box, line.Text, style, true, true, (text, r, s) =>
             {
                 text = text.Replace("\n", " "); if (text == line.Text && s.FontName == look.Family && Math.Abs(s.FontSize - look.Size) < .06f && s.TextColor.ToArgb() == look.Ink.ToArgb()) return;
-                _own = true; try { Kit.Try(host, () => { var doc = view.Document; var made = new[] { ScanText.Make(line, look, text, s) }; bool fits = !_scan.TryGetValue(page, out var all) || ScanText.Fit(made[0], line, all); host.RunWithProgress("Changing the picture", (p, ct) => doc.Content.ReplaceScannedText(page, made)); if (_scan.TryGetValue(page, out var l)) l.Remove(line); if (!fits) host.SetStatus("The new text is longer than the space before the next text on this line."); }); } finally { _own = false; }
+                _own = true; try { Kit.Try(host, () => { var doc = view.Document; var made = new[] { ScanText.Make(line, look, text, s) }; bool fits = !_scan.TryGetValue(page, out var all) || ScanText.Fit(made[0], line, all); if (!host.RunWithProgress("Changing the picture", (p, ct) => { doc.Content.ReplaceScannedText(page, made); if (ct.IsCancellationRequested) { doc.Undo(); ct.ThrowIfCancellationRequested(); } })) return; if (_scan.TryGetValue(page, out var l)) l.Remove(line); if (!fits) host.SetStatus("The new text is longer than the space before the next text on this line."); }); } finally { _own = false; }
                 view.InvalidatePage(page);
             });
         }

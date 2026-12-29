@@ -98,7 +98,8 @@ namespace Leafline.App
             canvas.Controls.Remove(e); if (e.IsHandleCreated) this.Post(e.Dispose); else e.Dispose();
             canvas.Invalidate();
         }
-        internal void CommitEditor() => CloseEditor(true);
+        /// <summary>Applies whatever is being typed on the page or in a comment, so that closing, saving and printing include it.</summary>
+        internal void CommitEditor() { CloseEditor(true); Tools.InPlaceEditor.CommitIn(this); Tools.NotePopup.CommitIn(Document); }
 
         /// <summary>Tab order: fields of the page, then the following pages.</summary>
         bool NextField(int direction)

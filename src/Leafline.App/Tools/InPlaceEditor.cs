@@ -21,6 +21,7 @@ namespace Leafline.App.Tools
 
         public static bool IsOpen => _active != null && !_active.IsDisposed;
         public static void CommitActive() { _active?.Finish(true); }
+        public static void CommitIn(IDocumentView view) { if (_active != null && ReferenceEquals(_active._view, view)) _active.Finish(true); }
 
         public static string[] Families
         {
@@ -154,6 +155,7 @@ namespace Leafline.App.Tools
     internal sealed class NotePopup : Form
     {
         private static NotePopup _open;
+        public static void CommitIn(IPdfDocument doc) { if (_open != null && !_open.IsDisposed && ReferenceEquals(_open._doc, doc)) _open.Commit(); }
         private readonly IAppHost _host; private readonly IPdfDocument _doc; private readonly PdfAnnotation _a; private readonly TextBox _text = new TextBox(); private bool _cancel, _saved;
 
         public static void Open(IAppHost host, IDocumentView view, PdfAnnotation a)

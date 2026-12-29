@@ -176,7 +176,7 @@ namespace Leafline.App
         void ReopenClosed() { if (closed.Count == 0) return; var p = closed[closed.Count - 1]; closed.RemoveAt(closed.Count - 1); OpenFile(p); }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            base.OnFormClosing(e); if (e.Cancel || closing) return; if (fullScreen) ToggleFullScreen();
+            base.OnFormClosing(e); if (e.Cancel || closing) return; foreach (var t in tabs.Tabs.ToArray()) t.View.CommitEditor(); if (fullScreen) ToggleFullScreen();
             if (e.CloseReason == CloseReason.UserClosing && tabs.Tabs.Count > 1 && !offscreen && Preferences.Flag("confirmCloseTabs", true) && !ConfirmDialog.Ask(this, "Close all " + tabs.Tabs.Count + " open documents?", "Close all", "Do not ask again", () => Preferences.SetFlag("confirmCloseTabs", false))) { e.Cancel = true; return; }
             var session = tabs.Tabs.Select(t => t.Document.FilePath).Where(p => p != null && !IsTemporary(p)).ToArray(); var active = Tab?.Document.FilePath;
             foreach (var t in tabs.Tabs.ToArray()) if (t.Unsaved && !CloseTab(t)) { e.Cancel = true; return; }

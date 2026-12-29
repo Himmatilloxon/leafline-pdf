@@ -166,6 +166,16 @@ namespace Leafline.App.Tests
             }
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ClosingWhileTypingAsksToSave(bool tab) => Window.Run("simple_text.pdf", w =>
+        {
+            w.Settle(); int asked = 0; w.Form.AskUser = (text, caption, buttons) => { asked++; return DialogResult.Cancel; }; var doc = w.Form.Tab.Document;
+            InPlaceEditor.Open(w.View, 0, new RectangleF(100, 100, 100, 20), "", new ToolStyle(), true, true, (text, box, style) => doc.Content.AddText(0, box, text, "Arial", 12, Color.Black)); w.View.Canvas.Controls.Find("InPlaceText", true).Single().Text = "typed words";
+            if (tab) w.Form.CloseTab(w.Form.Tab); else w.Form.Close(); Assert.Equal(1, asked); Assert.NotNull(w.Form.Tab); Assert.Contains("typed words", doc.Text.GetText(0));
+        });
+
         [Fact]
         public void ClickingALineOpensItAndTypingChangesTheScan() => Window.Run("scan_images.pdf", w =>
         {
