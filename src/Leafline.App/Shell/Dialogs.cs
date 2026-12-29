@@ -35,7 +35,7 @@ namespace Leafline.App
         protected static T Row<T>(TableLayoutPanel g, string label, T c) where T : Control
         {
             int r = g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); if (label != null) g.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 10, 6) }, 0, r);
-            if (string.IsNullOrEmpty(c.AccessibleName) && label != null) c.AccessibleName = Ui.Plain(label).TrimEnd(':'); if (string.IsNullOrEmpty(c.Name)) c.Name = (c.AccessibleName ?? c.Text).Replace(" ", ""); if (c is TextBox) c.Anchor = AnchorStyles.Left | AnchorStyles.Right; else c.Anchor = AnchorStyles.Left; if (c is NumericUpDown || c is ComboBox) c.MinimumSize = new Size(c.Width, 0); /* a layout pass before scaling must not shrink it for good */ g.Controls.Add(c, label == null ? 0 : 1, r); if (label == null) g.SetColumnSpan(c, 2); return c;
+            if (string.IsNullOrEmpty(c.AccessibleName) && label != null) c.AccessibleName = Ui.Plain(label).TrimEnd(':'); if (string.IsNullOrEmpty(c.Name)) c.Name = (c.AccessibleName ?? c.Text).Replace(" ", ""); if (c is TextBox || c is ComboBox) c.Anchor = AnchorStyles.Left | AnchorStyles.Right; else c.Anchor = AnchorStyles.Left; if (c is ComboBox) { c.MaximumSize = new Size(c.Width, 0); c.MinimumSize = new Size(Math.Min(c.Width, 120), 0); } if (c is NumericUpDown) c.MinimumSize = new Size(c.Width, 0); /* a layout pass before scaling must not shrink it for good */ g.Controls.Add(c, label == null ? 0 : 1, r); if (label == null) g.SetColumnSpan(c, 2); return c;
         }
         protected static CheckBox Check(TableLayoutPanel g, string text, bool on) => Row(g, null, new CheckBox { Text = text, Checked = on, AutoSize = true, Margin = new Padding(0, 4, 0, 4) });
         protected static ComboBox Choice(TableLayoutPanel g, string label, int index, params string[] items) { var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 }; c.Items.AddRange(items); c.SelectedIndex = Math.Max(0, Math.Min(items.Length - 1, index)); return Row(g, label, c); }
@@ -161,26 +161,29 @@ namespace Leafline.App
             var line = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0) }; line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); line.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); folder = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Name = "Folder", AccessibleName = "Folder", Text = shell.Preferences.Get("search.folder", "") }; var browse = new Button { Text = "Browse…", AutoSize = true, Name = "Browse" }; line.Controls.Add(folder, 0, 0); line.Controls.Add(browse, 1, 0); Row(g, "", line); line.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             browse.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = folder.Text }) if (d.ShowDialog(this) == DialogResult.OK) { folder.Text = d.SelectedPath; inFolder.Checked = true; } }; folder.TextChanged += (s, e) => inFolder.Checked = true;
             var opts = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) }; matchCase = new CheckBox { Text = "Match case", AutoSize = true, Name = "MatchCase" }; word = new CheckBox { Text = "Whole words", AutoSize = true, Name = "WholeWords" }; sub = new CheckBox { Text = "Include subfolders", AutoSize = true, Checked = true, Name = "Subfolders" }; opts.Controls.AddRange(new Control[] { matchCase, word, sub }); Row(g, "", opts); here.Checked = shell.Document != null; inFolder.Checked = !here.Checked;
-            Content.Controls.Add(tree); Content.Controls.Add(g); Content.Controls.Add(state); ActiveControl = query; Ok.Click += (s, e) => { if (cts != null) cts.Cancel(); else Start(); }; tree.NodeMouseClick += (s, e) => { tree.SelectedNode = e.Node; Go(e.Node); }; tree.KeyDown += (s, e) => { if (e.KeyCode == Keys.Return) { Go(tree.SelectedNode); e.Handled = e.SuppressKeyPress = true; } }; Done();
+            Content.Controls.Add(tree); Content.Controls.Add(g); Content.Controls.Add(state); ActiveControl = query; Ok.Click += (s, e) => { if (cts != null) Stop(); else Start(); }; tree.NodeMouseClick += (s, e) => { tree.SelectedNode = e.Node; Go(e.Node); }; tree.KeyDown += (s, e) => { if (e.KeyCode == Keys.Return) { Go(tree.SelectedNode); e.Handled = e.SuppressKeyPress = true; } }; Done();
         }
         void Go(TreeNode n)
         {
             if (!(n?.Tag is SearchHit h) || n.Parent == null) return; if (n.Parent.Tag is string path) shell.OpenFile(path); if (shell.Tab == null) return; shell.Tab.Find.Preset(query.Text, matchCase.Checked, word.Checked); shell.Tab.Find.Show(h);
         }
+        /// <summary>Takes effect at once; what the worker still sends is ignored.</summary>
+        void Stop() { cts.Cancel(); state.Text = "Stopped. " + Summary(); Finish(); }
+        string Summary() => found + (found == 1 ? " result" : " results") + (inFolder.Checked && files > 0 ? " in " + files + " files searched" : "") + ".";
+        const int ShownPerFile = 100, ShownInAll = 2000; int shown;
         void Start()
         {
-            string q = query.Text; if (q.Trim().Length == 0) { query.Focus(); return; } tree.Nodes.Clear(); found = files = 0; var o = new SearchOptions { MatchCase = matchCase.Checked, WholeWord = word.Checked }; var ct = (cts = new CancellationTokenSource()).Token; Ok.Text = "Stop"; string dir = folder.Text; bool deep = sub.Checked; var doc = here.Checked ? shell.Document : null; string docName = shell.Tab?.FileName;
+            string q = query.Text; if (q.Trim().Length == 0) { query.Focus(); return; } tree.Nodes.Clear(); found = files = shown = 0; var o = new SearchOptions { MatchCase = matchCase.Checked, WholeWord = word.Checked }; var ct = (cts = new CancellationTokenSource()).Token; Ok.Text = "Stop"; string dir = folder.Text; bool deep = sub.Checked; var doc = here.Checked ? shell.Document : null; string docName = shell.Tab?.FileName;
             if (here.Checked && doc == null) { state.Text = "No document is open."; Finish(); return; } if (doc == null) shell.Preferences.Set("search.folder", dir); state.Text = "Searching…";
             Task.Run(() =>
             {
                 string error = null;
-                try { if (doc != null) One(doc, null, docName, q, o, ct); else foreach (var f in Pdfs(dir, deep)) { ct.ThrowIfCancellationRequested(); try { using (var d = PdfEngine.Open(f)) One(d, f, Path.GetFileName(f), q, o, ct); } catch (PdfException e) { Report(f + ": " + e.Message); } } }
-                catch (OperationCanceledException) { error = "Stopped. "; } catch (Exception e) { error = e.Message + " "; }
-                this.Post(() => { state.Text = (error ?? "") + found + (found == 1 ? " result" : " results") + (files > 0 && doc == null ? " in " + files + " files searched" : "") + "."; Finish(); });
+                try { if (doc != null) One(doc, null, docName, q, o, ct); else foreach (var f in Pdfs(dir, deep)) { ct.ThrowIfCancellationRequested(); try { using (var d = PdfEngine.Open(f)) One(d, f, Path.GetFileName(f), q, o, ct); } catch (PdfException) { } } }
+                catch (OperationCanceledException) { return; } catch (Exception e) { error = e.Message + " "; }
+                this.Post(() => { if (ct.IsCancellationRequested) return; state.Text = (error ?? "") + Summary(); Finish(); });
             });
         }
-        void Finish() { cts?.Dispose(); cts = null; Ok.Text = "Search"; }
-        void Report(string text) => this.Post(() => state.Text = text);
+        void Finish() { cts = null; Ok.Text = "Search"; }
         static IEnumerable<string> Pdfs(string dir, bool deep)
         {
             var todo = new Stack<string>(); todo.Push(dir); if (!Directory.Exists(dir)) throw new DirectoryNotFoundException("The folder does not exist.");
@@ -188,8 +191,24 @@ namespace Leafline.App
         }
         void One(IPdfDocument d, string path, string name, string q, SearchOptions o, CancellationToken ct)
         {
-            var batch = new List<SearchHit>(); TreeNode node = null; int total = 0; void Flush() { var b = batch; if (b.Count == 0) return; batch = new List<SearchHit>(); total += b.Count; int n = total; this.Post(() => { tree.BeginUpdate(); if (node == null) { node = tree.Nodes.Add(name); node.Tag = path; } foreach (var h in b) node.Nodes.Add(new TreeNode("p. " + (h.Page + 1) + "   " + (h.Context ?? "").Replace("\r", " ").Replace("\n", " ")) { Tag = h }); node.Text = name + "  (" + n + ")"; if (tree.Nodes.Count <= 5) node.Expand(); tree.EndUpdate(); found += b.Count; }); }
-            Report("Searching " + name + "…"); this.Post(() => files++); foreach (var h in d.Text.Search(q, o, 0, ct)) { ct.ThrowIfCancellationRequested(); batch.Add(h); if (batch.Count >= 50) Flush(); if (total + batch.Count >= 5000) break; } Flush();
+            // The window is updated a few times a second, however many hits there are.
+            var batch = new List<SearchHit>(); TreeNode node = null; int sent = 0, total = 0, last = Environment.TickCount;
+            void Flush(bool done)
+            {
+                var b = batch; batch = new List<SearchHit>(); int n = total, add = total - sent; sent = total; last = Environment.TickCount; if (add == 0 && !done) return;
+                this.Post(() =>
+                {
+                    if (ct.IsCancellationRequested) return; found += add; if (n == 0) return;
+                    tree.BeginUpdate();
+                    if (node == null) { node = tree.Nodes.Add(name); node.Tag = path; }
+                    var fresh = b.Take(ShownInAll - shown).Select(h => new TreeNode("p. " + (h.Page + 1) + "   " + (h.Context ?? "").Replace("\r", " ").Replace("\n", " ")) { Tag = h }).ToArray(); bool first = node.Nodes.Count == 0; shown += fresh.Length; node.Nodes.AddRange(fresh); node.Text = name + "  (" + n + ")";
+                    if (done && n > node.Nodes.Count) node.Nodes.Add("… " + (n - node.Nodes.Count) + " more. Open the file and use Find to see them all.");
+                    if (first && tree.Nodes.Count <= 5) node.Expand(); tree.EndUpdate();
+                });
+            }
+            this.Post(() => { if (ct.IsCancellationRequested) return; files++; state.Text = "Searching " + name + "…"; });
+            foreach (var h in d.Text.Search(q, o, 0, ct)) { ct.ThrowIfCancellationRequested(); total++; if (total <= ShownPerFile) batch.Add(h); if (unchecked(Environment.TickCount - last) > 200) Flush(false); if (total >= 50000) break; }
+            Flush(true);
         }
         protected override void OnFormClosing(FormClosingEventArgs e) { cts?.Cancel(); base.OnFormClosing(e); }
     }

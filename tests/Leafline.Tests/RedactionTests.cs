@@ -177,14 +177,15 @@ namespace Leafline.Tests
         {
             using (var w = new Work())
             {
-                // Text inside a tiling pattern cannot be cut out glyph by glyph.
-                Raw.Write(w["t.pdf"], "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Pattern<</P0 5 0 R>>/Font<</F1 6 0 R>>>>>>",
-                    Raw.Stream("", "/Pattern cs /P0 scn 0 0 200 200 re f BT 0 g /F1 12 Tf 20 20 Td (Visible) Tj ET"), Raw.Stream("/Type/Pattern/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 100 100]/XStep 100/YStep 100/Resources<</Font<</F1 6 0 R>>>>", "BT /F1 12 Tf 10 50 Td (TILESECRET) Tj ET"),
-                    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>");
+                // Forms nested deeper than anyone draws them are not followed.
+                var o = new List<string> { "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</XObject<</X 6 0 R>>/Font<</F1 5 0 R>>>>>>",
+                    Raw.Stream("", "/X Do BT 0 g /F1 12 Tf 20 20 Td (Visible) Tj ET"), "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>" };
+                for (int i = 0; i < 18; i++) o.Add(Raw.Stream("/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</Font<</F1 5 0 R>>/XObject<</X " + (7 + i) + " 0 R>>>>", i < 17 ? "/X Do" : "BT /F1 12 Tf 10 150 Td (DEEPSECRET) Tj ET"));
+                Raw.Write(w["t.pdf"], o.ToArray());
                 using (var d = PdfEngine.Open(w["t.pdf"]))
                 {
-                    Mark(d, 0, new RectangleF(0, 30, 100, 30)); d.Annotations.ApplyRedactions(); d.Save(w["o.pdf"]); Gone(w["o.pdf"], "TILESECRET");
-                    using (var p = d.Page(0)) { Assert.True(p.GetPixel(50, 45).IsNear(Color.Black)); Assert.True(Util.Count(p, new Rectangle(110, 30, 85, 30), c => c.GetBrightness() < .6) > 20); }
+                    Assert.Empty(d.Annotations.LastRasterizedPages); Mark(d, 0, new RectangleF(0, 30, 100, 30)); d.Annotations.ApplyRedactions(); Assert.Equal(new[] { 0 }, d.Annotations.LastRasterizedPages); d.Save(w["o.pdf"]); Gone(w["o.pdf"], "DEEPSECRET");
+                    using (var p = d.Page(0)) { Assert.True(p.GetPixel(50, 45).IsNear(Color.Black)); Assert.True(Util.Count(p, new Rectangle(15, 165, 60, 25), c => c.GetBrightness() < .6) > 20); }
                 }
             }
         }

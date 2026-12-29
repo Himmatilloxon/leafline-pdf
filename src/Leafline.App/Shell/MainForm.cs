@@ -27,18 +27,19 @@ namespace Leafline.App
         internal DocumentTab Tab { get; private set; }
         internal IReadOnlyList<DocumentTab> Tabs => tabs.Tabs;
 
-        public MainForm(FileSettings settings, bool hidden)
+        /// <param name="opening">a file is about to be shown, so the home page can wait</param>
+        public MainForm(FileSettings settings, bool hidden, bool opening = false)
         {
-            Preferences = settings; offscreen = hidden; Text = "Leafline PDF"; Name = "LeaflineMain"; Icon = Icons.App; Font = SystemFonts.MessageBoxFont; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true;
+            Ui.SetDispatcher(this); Preferences = settings; offscreen = hidden; Text = "Leafline PDF"; Name = "LeaflineMain"; Icon = Icons.App; Font = SystemFonts.MessageBoxFont; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true;
             StartPosition = FormStartPosition.Manual; SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
             SuspendLayout(); SetCacheLimit(); BuildCommands();
-            body.Dock = DockStyle.Fill; body.Name = "Body"; right.Dock = DockStyle.Right; right.Visible = false; right.Name = "ToolsPane"; rightSplitter.Dock = DockStyle.Right; rightSplitter.Visible = false; rightSplitter.TabStop = false; rightSplitter.AccessibleName = "Tools pane splitter";
+            body.Dock = DockStyle.Fill; body.Name = "Body"; body.AccessibleName = "Document area"; right.Dock = DockStyle.Right; right.Visible = false; right.Name = "ToolsPane"; right.AccessibleName = "Tools pane"; rightSplitter.Dock = DockStyle.Right; rightSplitter.Visible = false; rightSplitter.TabStop = false; rightSplitter.AccessibleName = "Tools pane splitter";
             sideBar.Dock = DockStyle.Top; sideBar.GripStyle = ToolStripGripStyle.Hidden; sideBar.Name = "ToolsPaneTabs"; right.Controls.Add(sideBar);
             rightSplitter.SplitterMoved += (s, e) => Preferences.SetInt("side.width", right.Width * 96 / DeviceDpi);
             tabs.Dock = DockStyle.Top; tabs.Selected += Activate; tabs.CloseClicked += i => CloseTab(tabs.Tabs[i]); tabs.MenuRequested += TabMenu;
-            status.SizingGrip = false; status.Name = "StatusBar"; statusText.Spring = true; statusText.TextAlign = ContentAlignment.MiddleLeft; statusText.Name = "StatusText"; statusInfo.Name = "PageSize"; status.Items.Add(statusText); status.Items.Add(statusInfo); status.Visible = Preferences.Flag("statusbar", true);
+            status.SizingGrip = false; status.Name = "StatusBar"; status.AccessibleName = "Status bar"; statusTimer.Tick += (s, e) => { statusTimer.Stop(); statusText.Text = ""; }; statusText.Spring = true; statusText.TextAlign = ContentAlignment.MiddleLeft; statusText.Name = "StatusText"; statusInfo.Name = "PageSize"; status.Items.Add(statusText); status.Items.Add(statusInfo); status.Visible = Preferences.Flag("statusbar", true);
             Controls.Add(body); Controls.Add(rightSplitter); Controls.Add(right); Controls.Add(groupBar); Controls.Add(toolbar); Controls.Add(tabs); Controls.Add(menu); Controls.Add(status); MainMenuStrip = menu;
-            Place(); ApplyMetrics(); ShowHome(true); ApplyTheme(); ResumeLayout(true); Theme.Changed += ApplyTheme; RefreshNow();
+            Place(); ApplyMetrics(false); if (!opening) ShowHome(true); ApplyTheme(); ResumeLayout(true); Theme.Changed += ApplyTheme; RefreshNow();
         }
         protected override bool ShowWithoutActivation => offscreen;
         protected override CreateParams CreateParams { get { var p = base.CreateParams; if (offscreen) p.ExStyle |= 0x08000080; return p; } } // no activate, tool window
@@ -60,8 +61,8 @@ namespace Leafline.App
             Bounds = r;
         }
         void SavePlacement() { if (offscreen) return; var r = fullScreen ? oldBounds : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = (fullScreen ? oldState : WindowState) == FormWindowState.Maximized; Preferences.Set("window", r.X + "," + r.Y + "," + r.Width + "," + r.Height + "," + (max ? 1 : 0)); }
-        void ApplyMetrics() { tabs.Height = this.Px(34); rightSplitter.Width = this.Px(4); right.Width = this.Px(Math.Max(180, Preferences.Int("side.width", 280))); BuildToolbars(); }
-        protected override void OnDpiChanged(DpiChangedEventArgs e) { base.OnDpiChanged(e); ApplyMetrics(); ApplyTheme(); }
+        void ApplyMetrics(bool bars = true) { tabs.Height = this.Px(34); rightSplitter.Width = this.Px(4); right.Width = this.Px(Math.Max(180, Preferences.Int("side.width", 280))); if (bars) BuildToolbars(); }
+        protected override void OnDpiChanged(DpiChangedEventArgs e) { base.OnDpiChanged(e); ApplyMetrics(false); ApplyTheme(); }
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e); if (Tab != null) Tab.View.RenderingEnabled = WindowState != FormWindowState.Minimized;
@@ -74,7 +75,7 @@ namespace Leafline.App
         }
 
         // ---------- tabs ----------
-        void ShowHome(bool on)
+        internal void ShowHome(bool on)
         {
             if (on && home == null) { home = new HomeView(this) { Dock = DockStyle.Fill }; body.Controls.Add(home); home.ApplyTheme(); }
             if (home != null) home.Visible = on;
@@ -148,7 +149,9 @@ namespace Leafline.App
         internal bool LeaveModes() { if (fullScreen) { ToggleFullScreen(); return true; } if (readMode) { ToggleReadMode(); return true; } if (Tab?.Find.Visible == true) { Tab.Find.CloseBar(); return true; } return false; }
 
         // ---------- host services ----------
-        public void SetStatus(string text) { if (InvokeRequired) { this.Post(() => SetStatus(text)); return; } text = (text ?? "").Replace("&", "&&"); if (statusText.Text != text) statusText.Text = text; }
+        public void SetStatus(string text) { if (InvokeRequired) { this.Post(() => SetStatus(text)); return; } text = (text ?? "").Replace("&", "&&"); if (statusText.Text != text) statusText.Text = text; statusTimer.Stop(); if (text != "") statusTimer.Start(); }
+        /// <summary>Messages disappear by themselves; the timer runs only while one is shown.</summary>
+        readonly System.Windows.Forms.Timer statusTimer = new System.Windows.Forms.Timer { Interval = 6000 };
         public void ShowError(string message)
         {
             if (InvokeRequired) { this.Post(() => ShowError(message)); return; }
@@ -183,11 +186,25 @@ namespace Leafline.App
             if (!allowed.Contains(site)) using (var d = new LinkDialog(u.AbsoluteUri, site)) { if (d.ShowDialog(this) != DialogResult.OK) return; if (d.Remember) Preferences.SetList("sites.allow", allowed.Concat(new[] { site })); }
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose(); } catch (Exception e) { ShowError("The link could not be opened: " + e.Message); }
         }
-        /// <summary>Asks once per document before the first change that breaks a digital signature.</summary>
-        internal bool ConfirmSignatureChange()
+        /// <summary>Tests answer questions here: title, text, result.</summary>
+        internal Func<string, string, bool> Answer;
+        /// <summary>OK or Cancel; Cancel is the default button. Off screen the answer is yes, because nobody can press a button.</summary>
+        internal bool Ask(string title, string text, IWin32Window owner = null)
         {
-            var t = Tab; if (t == null || t.SignatureAccepted || !t.Document.HasSignatures) return true;
-            return t.SignatureAccepted = MessageBox.Show(this, "This document is digitally signed. Changing and saving it makes the signature invalid.\n\nTo keep the signed original, save your changes under a new name. Continue?", "Signed document", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+            if (Answer != null) return Answer(title, text); if (offscreen) { Program.Log(title + ": " + text); return true; }
+            return MessageBox.Show(owner ?? this, text, title, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+        }
+        internal void Tell(string title, string text, IWin32Window owner = null)
+        {
+            if (Answer != null) { Answer(title, text); return; } if (offscreen) { Program.Log(title + ": " + text); return; }
+            MessageBox.Show(owner ?? this, text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        /// <summary>Says once per document what changing a signed document means. Ordinary saves add the changes behind the signed content.</summary>
+        internal bool ConfirmSignatureChange() => ConfirmSignatureChange(Tab);
+        bool ConfirmSignatureChange(DocumentTab t)
+        {
+            if (t == null || t.SignatureAccepted || !t.Document.HasSignatures) return true;
+            return t.SignatureAccepted = Ask("Signed document", "This document is digitally signed. Your changes are saved after the signed content, so the version that was signed can still be verified. Readers will show that the document was changed after signing, and may not accept changes that the signer did not allow.\n\nContinue?");
         }
 
         // ---------- drag and drop, handoff ----------

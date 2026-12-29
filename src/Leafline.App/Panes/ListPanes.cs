@@ -67,7 +67,7 @@ namespace Leafline.App
             Finish(tree, "No bookmarks. Use New bookmark to add one for the current view.");
         }
         protected override bool Concerns(ChangeKind k) => k == ChangeKind.Outline || k == ChangeKind.Structure;
-        public override void DocumentChanged(DocumentChangedEventArgs e) { if (own && e.Kind == ChangeKind.Outline) { own = false; return; } base.DocumentChanged(e); }
+        public override void DocumentChanged(DocumentChangedEventArgs e) { if (own && e.Kind == ChangeKind.Outline) { own = false; return; } if (e.Kind == ChangeKind.Saved && roots.Count > 0) this.Post(() => Guard(Sync)); base.DocumentChanged(e); }
         protected override void Reload() => Load(() => Doc.Outline.Get().ToList(), l => { roots = l; Rebuild(null); }, l => l.Count == 0);
         static PdfBookmark Of(TreeNode n) => (PdfBookmark)n.Tag;
         void Rebuild(PdfBookmark select)
@@ -91,7 +91,16 @@ namespace Leafline.App
             if (b.Page >= 0) { if (b.Point.HasValue) Tab.View.GoToPoint(b.Page, b.Point.Value); else Tab.View.GoTo(b.Page); } else if (!string.IsNullOrEmpty(b.Uri)) Shell.OpenLink(b.Uri);
         }
         void Here(PdfBookmark b) { b.Page = Tab.View.CurrentPage; var v = Tab.View.VisiblePart(b.Page); b.Point = new PointF(Math.Max(0, v.X), Math.Max(0, v.Y)); b.Uri = null; }
-        void Store() { SaveOpen(tree.Nodes); own = true; try { Doc.Outline.Set(roots); } catch { own = false; Reload(); throw; } }
+        void Store() { SaveOpen(tree.Nodes); own = true; try { Doc.Outline.Set(roots); } catch { own = false; Reload(); throw; } Sync(); }
+        /// <summary>The engine writes bookmarks anew; the shown ones take over the new references, so that the next edit still finds their actions and styles.</summary>
+        void Sync()
+        {
+            bool Same(IReadOnlyList<PdfBookmark> a, IReadOnlyList<PdfBookmark> b)
+            {
+                if (a.Count != b.Count) return false; for (int i = 0; i < a.Count; i++) { a[i].Source = b[i].Source; if (!Same(a[i].Children, b[i].Children)) return false; } return true;
+            }
+            if (!Same(roots, Doc.Outline.Get())) Reload();
+        }
         void SaveOpen(TreeNodeCollection l) { foreach (TreeNode n in l) if (n.Tag != null) { Of(n).Open = n.IsExpanded; SaveOpen(n.Nodes); } }
         void Add()
         {

@@ -48,8 +48,8 @@ namespace Leafline.Core.Native
                 if (LoadLibraryExW(p, IntPtr.Zero, 8) != IntPtr.Zero) { found = true; error = 0; break; }
                 error = Marshal.GetLastWin32Error();
             }
-            if (!found) throw new PdfException("The PDF component (" + arch + "\\pdfium.dll) is missing. Please reinstall the program.");
-            if (error != 0) throw new PdfException("The PDF component could not be loaded (error " + error + ").");
+            if (!found) throw new PdfOpenException(PdfOpenError.ProgramFileMissing, "A program file is missing: " + arch + "\\pdfium.dll. Please install Leafline PDF again.");
+            if (error != 0) throw new PdfOpenException(PdfOpenError.ProgramFileMissing, "The program file " + arch + "\\pdfium.dll " + (error == 193 ? "is damaged or made for another type of Windows" : "could not be loaded (error " + error + ")") + ". Please install Leafline PDF again.");
             FPDF_InitLibrary();
             _ready = true;
         }
@@ -151,12 +151,14 @@ namespace Leafline.Core.Native
         }
 
         /// <summary>Returns null on failure and sets the PDFium error code.</summary>
+        /// <summary>The standard uses the first 127 bytes of a password; PDFium would use all.</summary>
+        private static byte[] PasswordBytes(Encoding e, string s) { var b = e.GetBytes(s); Array.Resize(ref b, Math.Min(b.Length, 127) + 1); b[b.Length - 1] = 0; return b; }
         public static NativeDoc Load(Cos.ByteStore source, string password, out uint error)
         {
             Pdfium.Ensure();
             error = 0;
             // PDFium wants UTF-8 for AES-256 files; older handlers used 8-bit encodings.
-            var tries = password == null ? new byte[][] { null } : new[] { Encoding.UTF8.GetBytes(password + "\0"), Cos.CosText.Latin1.GetBytes(password + "\0") };
+            var tries = password == null ? new byte[][] { null } : new[] { PasswordBytes(Encoding.UTF8, password.Normalize(NormalizationForm.FormKC)), PasswordBytes(Encoding.UTF8, password), PasswordBytes(Cos.CosText.Latin1, password) };
             foreach (var pw in tries)
             {
                 var d = new NativeDoc(source);

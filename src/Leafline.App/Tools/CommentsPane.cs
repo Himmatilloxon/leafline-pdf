@@ -83,18 +83,20 @@ namespace Leafline.App.Tools
         private void DocChanged(object sender, DocumentChangedEventArgs e)
         {
             if (e.Kind != ChangeKind.Annotations && e.Kind != ChangeKind.Structure && e.Kind != ChangeKind.Reloaded) return;
-            Kit.Post(this, () => { if (ReferenceEquals(sender, _doc)) Reload(e.Kind == ChangeKind.Annotations && !_loading ? e.Pages : null); });
+            Kit.Post(this, () => { if (ReferenceEquals(sender, _doc)) Reload(e.Kind == ChangeKind.Annotations ? e.Pages : null); });
         }
 
+        /// <summary>Pages still to be read. Kept when a change interrupts the reading, so that quick changes on several pages all arrive.</summary>
+        private readonly SortedSet<int> _todo = new SortedSet<int>();
         private void Reload(int[] only)
         {
             _cts.Cancel(); _cts = new CancellationTokenSource(); var ct = _cts.Token; var doc = _doc;
-            if (only == null) _pages.Clear(); if (doc == null) { Fill(); return; }
-            _loading = only == null; var pages = only ?? Enumerable.Range(0, doc.PageCount).ToArray();
+            if (only == null) { _pages.Clear(); _todo.Clear(); _loading = doc != null; } if (doc == null) { Fill(); return; }
+            _todo.UnionWith(only ?? Enumerable.Range(0, doc.PageCount)); var pages = _todo.ToArray();
             Task.Run(() =>
             {
                 var part = new Dictionary<int, List<PdfAnnotation>>(); var next = DateTime.UtcNow.AddMilliseconds(120);
-                void Flush(bool last) { var p = part; part = new Dictionary<int, List<PdfAnnotation>>(); Kit.Post(this, () => { if (ct.IsCancellationRequested) return; foreach (var kv in p) if (kv.Value.Count > 0) _pages[kv.Key] = kv.Value; else _pages.Remove(kv.Key); if (last) _loading = false; Fill(); }); }
+                void Flush(bool last) { var p = part; part = new Dictionary<int, List<PdfAnnotation>>(); Kit.Post(this, () => { if (ct.IsCancellationRequested) return; _todo.ExceptWith(p.Keys); foreach (var kv in p) if (kv.Value.Count > 0) _pages[kv.Key] = kv.Value; else _pages.Remove(kv.Key); if (last) { _loading = false; _todo.Clear(); } Fill(); }); }
                 try
                 {
                     foreach (int p in pages) { ct.ThrowIfCancellationRequested(); part[p] = AnnotationCache.Get(doc, p).Where(a => a.Kind != AnnotationKind.Link && a.Kind != AnnotationKind.Popup && a.Kind != AnnotationKind.Widget).ToList(); if (DateTime.UtcNow > next) { Flush(false); next = DateTime.UtcNow.AddMilliseconds(500); } }

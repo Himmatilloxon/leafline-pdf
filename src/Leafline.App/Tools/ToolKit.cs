@@ -15,31 +15,25 @@ namespace Leafline.App.Tools
     {
         public static AppCommand Cmd(string id, string text, string menu, int order, string icon, Action<IAppHost> execute,
             PdfPermissions requires = PdfPermissions.None, string tip = null, string toolbar = null, Keys shortcut = Keys.None,
-            Func<IAppHost, bool> enabled = null, Func<IAppHost, bool> isChecked = null, bool needsDocument = true)
+            Func<IAppHost, bool> enabled = null, Func<IAppHost, bool> isChecked = null, bool needsDocument = true, bool rewrites = false)
         {
             bool edits = (requires & (PdfPermissions.Modify | PdfPermissions.Annotate | PdfPermissions.FillForms | PdfPermissions.Assemble)) != 0;
             return new AppCommand
             {
                 Id = id, Text = text, Menu = menu, Order = order, Icon = icon, Requires = requires, ToolTip = tip ?? text.Replace("&", "").TrimEnd('.', '…'),
                 ToolbarGroup = toolbar, Shortcut = shortcut, Enabled = enabled, Checked = isChecked, NeedsDocument = needsDocument,
-                Execute = h => { if (!edits || ConfirmSigned(h)) execute(h); }
+                Execute = h => { if (!edits || rewrites || ConfirmSigned(h)) execute(h); }
             };
         }
 
-        private static readonly ConditionalWeakTable<IPdfDocument, object> SignedOk = new ConditionalWeakTable<IPdfDocument, object>();
-
-        /// <summary>Asks once per document before an edit that will invalidate an existing certificate signature.</summary>
+        /// <summary>Tells once per document what an edit means for an existing certificate signature.</summary>
         public static bool ConfirmSigned(IAppHost host)
         {
-            if (host is MainForm shell) return shell.ConfirmSignatureChange();
-            var doc = host.Document;
-            if (doc == null || !doc.HasSignatures || SignedOk.TryGetValue(doc, out _)) return true;
-            if (MessageBox.Show(host.Window, "This document has a digital signature. Changing and saving it will make the signature invalid.\n\n" +
-                "To keep the signed original, save your changes under a new name. Continue?", "Signed document",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return false;
-            SignedOk.Add(doc, new object());
-            return true;
+            return !(host is MainForm shell) || shell.ConfirmSignatureChange();
         }
+        /// <summary>Asks before an operation that writes the whole file anew, which no signature survives.</summary>
+        public static bool ConfirmRewrite(IAppHost host, string what) => host.Document?.HasSignatures != true ||
+            Confirm(host, "Signed document", "This document is digitally signed. " + what + " writes the whole file anew, so the signature will no longer be valid in the new file.\n\nKeep the signed original as well. Continue?");
 
         public static void Try(IAppHost host, Action action)
         {
@@ -49,10 +43,12 @@ namespace Leafline.App.Tools
         }
 
         public static bool Confirm(IAppHost host, string title, string message, IWin32Window owner = null) =>
-            MessageBox.Show(owner ?? host.Window, message, title, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+            host is MainForm m ? m.Ask(title, message, owner) : MessageBox.Show(owner ?? host.Window, message, title, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
 
-        public static void Info(IAppHost host, string title, string message, IWin32Window owner = null) =>
-            MessageBox.Show(owner ?? host.Window, message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        public static void Info(IAppHost host, string title, string message, IWin32Window owner = null)
+        {
+            if (host is MainForm m) m.Tell(title, message, owner); else MessageBox.Show(owner ?? host.Window, message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
 
         public static string BaseName(IPdfDocument doc) =>
             doc?.FilePath == null ? "Untitled" : System.IO.Path.GetFileNameWithoutExtension(doc.FilePath);
@@ -99,8 +95,8 @@ namespace Leafline.App.Tools
 
         public static void Post(Control c, Action a)
         {
-            if (c == null || c.IsDisposed || !c.IsHandleCreated) return;
-            try { if (c.InvokeRequired) c.BeginInvoke(a); else a(); } catch (InvalidOperationException) { }
+            if (c == null || c.IsDisposed) return;
+            if (c.IsHandleCreated && !c.InvokeRequired) a(); else Ui.Post(c, a);
         }
 
         public static string Describe(AnnotationKind k)
@@ -219,6 +215,12 @@ namespace Leafline.App.Tools
             return new PointF(from.X + (dx < 0 ? -s : s), from.Y + (dy < 0 ? -s : s));
         }
         public static PointF Clamp(PointF p, SizeF page) => new PointF(Math.Max(0, Math.Min(page.Width, p.X)), Math.Max(0, Math.Min(page.Height, p.Y)));
+        /// <summary>Box dragged from one point to another that keeps width / height and stays on the page.</summary>
+        public static RectangleF Proportional(PointF from, PointF to, float ratio, SizeF page)
+        {
+            bool left = to.X < from.X, up = to.Y < from.Y; float w = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y) * ratio);
+            w = Math.Max(1, Math.Min(w, Math.Min(left ? from.X : page.Width - from.X, (up ? from.Y : page.Height - from.Y) * ratio))); return new RectangleF(left ? from.X - w : from.X, up ? from.Y - w / ratio : from.Y, w, w / ratio);
+        }
         public static RectangleF Clamp(RectangleF r, SizeF page)
         {
             r.X = Math.Max(0, Math.Min(r.X, page.Width - r.Width)); r.Y = Math.Max(0, Math.Min(r.Y, page.Height - r.Height));

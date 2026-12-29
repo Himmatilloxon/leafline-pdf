@@ -106,6 +106,6 @@ namespace Leafline.App
     {
         public abstract string Get(string key, string fallback = null);
         public abstract void Set(string key, string value);
-        public string UserName { get => Get("author", Environment.UserName); set => Set("author", value); }
+        public string UserName { get => Get("author", "Reviewer"); set => Set("author", value); }
     }
 }

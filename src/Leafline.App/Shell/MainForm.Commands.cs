@@ -31,15 +31,15 @@ namespace Leafline.App
             yield return Cmd("file.open", "&Open…", "File", 100, OpenWithDialog, C | Keys.O, "open", false);
             yield return Cmd("file.reopensession", "Reopen Files from &Last Session", "File", 101, ReopenSession, doc: false, enabled: () => Preferences.List("session").Length > 0);
             yield return Cmd("file.reopenclosed", "Reopen Closed &Tab", "File", 102, ReopenClosed, A | S | Keys.T, doc: false, enabled: () => closed.Count > 0);
-            yield return Cmd("file.save", "&Save", "File", 200, () => SaveTab(Tab, false), C | Keys.S, "save", enabled: () => Document.IsModified || Document.FilePath == null);
+            yield return Cmd("file.save", "&Save", "File", 200, () => SaveTab(Tab, false), C | Keys.S, "save", enabled: () => Tab.Unsaved || Document.FilePath == null);
             yield return Cmd("file.saveas", "Save &As…", "File", 201, () => SaveTab(Tab, true), C | S | Keys.S, "saveas");
             yield return Cmd("file.savecopy", "Save a Cop&y…", "File", 202, SaveCopy, icon: "copy");
-            yield return Cmd("file.revert", "&Revert", "File", 203, Revert, enabled: () => Document.IsModified && Document.FilePath != null);
+            yield return Cmd("file.revert", "&Revert", "File", 203, Revert, enabled: () => Document.IsModified && Document.FilePath != null && Tab.RecoveredFrom == null);
             yield return Cmd("file.close", "&Close", "File", 290, () => CloseTab(Tab), C | Keys.W, "close");
             yield return Cmd("file.closeall", "Close A&ll", "File", 291, () => { foreach (var t in tabs.Tabs.ToArray()) if (!CloseTab(t)) return; });
             yield return Cmd("file.folder", "Open Containing &Folder", "File", 292, () => ShowInFolder(Document.FilePath), icon: "folder", enabled: () => Document.FilePath != null);
             yield return Cmd("file.properties", "Propert&ies…", "File", 700, () => { V.CommitEditor(); using (var d = new PropertiesDialog(this, Document)) d.ShowDialog(this); }, C | Keys.D, "properties");
-            yield return Cmd("file.print", "&Print…", "File", 701, () => { V.CommitEditor(); using (var d = new PrintDialogEx(this, Tab)) d.ShowDialog(this); }, C | Keys.P, "print", needs: PdfPermissions.Print);
+            yield return Cmd("file.print", "&Print…", "File", 701, () => { V.CommitEditor(); if (!Tools.RedactOps.ConfirmMarks(this, Document, "Printing")) return; using (var d = new PrintDialogEx(this, Tab)) d.ShowDialog(this); }, C | Keys.P, "print", needs: PdfPermissions.Print);
             yield return Cmd("file.exit", "E&xit", "File", 990, Close, C | Keys.Q, doc: false);
 
             yield return Cmd("edit.undo", "&Undo", "Edit", 100, () => { V.CommitEditor(); Document.Undo(); }, C | Keys.Z, "undo", enabled: () => Document.CanUndo);
@@ -214,7 +214,7 @@ namespace Leafline.App
                 int last = -1; foreach (var c in commands.Where(c => c.ToolbarGroup == open).OrderBy(c => c.Menu).ThenBy(c => c.Order)) { if (last >= 0 && c.Order / 100 != last) groupBar.Items.Add(new ToolStripSeparator()); last = c.Order / 100; groupBar.Items.Add(Button(c)); }
             }
             toolbar.ResumeLayout(true); groupBar.ResumeLayout(true); bool bars = !readMode && !fullScreen && Preferences.Flag("toolbar", true); toolbar.Visible = bars; groupBar.Visible = bars && groupBar.Items.Count > 0; // Control.Visible reads false until the window is shown if (IsHandleCreated) FixOrder();
-            Native.DarkControl(zoomBox.ComboBox, t.Dark); updating = false; UpdateItems(); ViewMoved();
+            Native.DarkControl(zoomBox.ComboBox, t.Dark); ComboPainter.Attach(zoomBox.ComboBox); updating = false; UpdateItems(); ViewMoved();
         }
         static readonly (string, ZoomMode)[] fits = { ("Fit page", ZoomMode.FitPage), ("Fit width", ZoomMode.FitWidth), ("Fit height", ZoomMode.FitHeight), ("Fit visible", ZoomMode.FitVisible) };
         void ApplyZoom(string text)

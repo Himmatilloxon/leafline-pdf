@@ -13,20 +13,26 @@ namespace Leafline.App
     {
         public readonly IPdfDocument Document; public readonly PdfViewerControl View; public readonly NavigationHost Nav; public readonly FindBar Find;
         readonly MainForm shell; readonly string title; Panel banner;
-        public string RecoveryFile; public DateTime FileTime; public bool SignatureAccepted;
+        /// <summary>Copy kept in case of a crash. Deleted only after saving or when the user gives the changes up.</summary>
+        public string RecoveryFile;
+        /// <summary>Original path (or name) of a document opened from a recovery copy; null once it is saved.</summary>
+        public string RecoveredFrom;
+        /// <summary>Closing would lose something.</summary>
+        public bool Unsaved => Document.IsModified || RecoveredFrom != null;
+        public DateTime FileTime; public bool SignatureAccepted; public int MarksAccepted; public bool RepairSaved;
 
         public DocumentTab(MainForm owner, IPdfDocument doc, string name)
         {
-            shell = owner; Document = doc; title = name; Name = "DocumentTab"; Dock = DockStyle.Fill;
+            shell = owner; Document = doc; title = name; Name = "DocumentTab"; AccessibleName = "Document " + FileName; Dock = DockStyle.Fill;
             SuspendLayout();
             View = new PdfViewerControl(doc, owner) { Dock = DockStyle.Fill }; Find = new FindBar(owner, this); Nav = new NavigationHost(owner, this);
             Controls.Add(View); Controls.Add(Find); Controls.Add(Nav.Splitter); Controls.Add(Nav.Content); Controls.Add(Nav.Strip);
             ResumeLayout(false); doc.Changed += Changed; View.ThumbnailSelection = () => Nav.Thumbnails?.SelectionForCommands();
             TouchFile();
         }
-        public void TouchFile() { try { FileTime = Document.FilePath == null ? default : File.GetLastWriteTimeUtc(Document.FilePath); } catch { FileTime = default; } }
-        public string FileName => Document.FilePath != null ? Path.GetFileName(Document.FilePath) : title ?? "Untitled";
-        public string Caption => (Document.IsModified ? "*" : "") + FileName;
+        public void TouchFile() { try { FileTime = Document.FilePath == null || RecoveredFrom != null ? default : File.GetLastWriteTimeUtc(Document.FilePath); } catch { FileTime = default; } }
+        public string FileName => RecoveredFrom != null ? Path.GetFileName(RecoveredFrom) : Document.FilePath != null ? Path.GetFileName(Document.FilePath) : title ?? "Untitled";
+        public string Caption => (Unsaved ? "*" : "") + FileName;
         void Changed(object s, DocumentChangedEventArgs e)
         {
             this.Post(() =>
@@ -90,17 +96,17 @@ namespace Leafline.App
         }
         /// <summary>null = show or hide the pane used last.</summary>
         public void Toggle(string id = null) { if (id == null) Show(Open != "" ? "" : last); else Show(Open == id ? "" : id); }
-        public void Show(string id)
+        public void Show(string id, bool remember = true)
         {
             if (id == Open) { if (id != "") panes[id].Focus(); return; }
             tab.SuspendLayout(); if (Open != "") panes[Open].Visible = false;
             Open = id;
             if (id != "")
             {
-                last = id; shell.Preferences.Set("pane.last", id);
+                last = id; if (remember) shell.Preferences.Set("pane.last", id);
                 if (!Content.Visible) Content.Width = Math.Max(tab.Px(140), Math.Min(tab.Px(500), tab.Px(shell.Preferences.Int("pane.width", 220))));
                 if (!panes.TryGetValue(id, out var c)) { panes[id] = c = Create(id); c.Dock = DockStyle.Fill; Content.Controls.Add(c); c.BringToFront(); Theme.Apply(c); }
-                c.Visible = true; header.Text = All.First(p => p.Id == id).Title;
+                c.Visible = true; header.Text = Content.AccessibleName = All.First(p => p.Id == id).Title;
             }
             Content.Visible = Splitter.Visible = id != ""; foreach (ToolStripButton b in Strip.Items) b.Checked = ((Def)b.Tag).Id == id;
             tab.FixOrder(); tab.ResumeLayout(true); shell.RefreshCommands();

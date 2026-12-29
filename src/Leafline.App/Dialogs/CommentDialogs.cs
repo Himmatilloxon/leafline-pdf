@@ -62,10 +62,12 @@ namespace Leafline.App.Dialogs
                 var f = new StyleFields(d, ToolStyle.From(first), items.Select(i => i.Kind).ToList());
                 TextBox author = null, text = null; CheckBox def = null;
                 if (first.Kind != AnnotationKind.Redaction) author = d.Field("Author", first.Author);
+                // Asked until a name was chosen, but only for comments made here.
+                CheckBox mine = author != null && host.Settings.Get("author") == null && first.Author == host.Settings.UserName ? d.Tick("Use this author name for all my new comments", true) : null;
                 if (one && first.Kind != AnnotationKind.Redaction) text = d.Field("Text", first.Contents, 4);
                 if (one && first.Modified.HasValue) d.Note("Last changed " + first.Modified.Value.ToString("g"));
                 if (first.Kind != AnnotationKind.Stamp) def = d.Tick("Use this look for new comments of this type", false);
-                if (!d.Run()) return;
+                if (!d.Run()) return; if (mine != null && mine.Checked && author.Text.Trim().Length > 0 && author.Text.Trim() != host.Settings.UserName) host.Settings.UserName = author.Text.Trim();
                 using (doc.BeginEdit("Change properties"))
                     foreach (var i in items)
                     {

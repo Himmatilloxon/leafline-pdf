@@ -346,8 +346,7 @@ namespace Leafline.App.Tools
         {
             var page = Doc.GetPageSize(Page); float k = Math.Min(1, Math.Min(page.Width * 0.9f / _size.Width, page.Height * 0.9f / _size.Height));
             if (!Dragging && !_placing || Geo.Dist(Start, Now) < Tol(6)) return Geo.Clamp(new RectangleF(at.X - _size.Width * k / 2, at.Y - _size.Height * k / 2, _size.Width * k, _size.Height * k), page);
-            float s = Math.Max(Math.Abs(Now.X - Start.X) / _size.Width, Math.Abs(Now.Y - Start.Y) / _size.Height); // keep the shape's proportions
-            return new RectangleF(Now.X < Start.X ? Start.X - _size.Width * s : Start.X, Now.Y < Start.Y ? Start.Y - _size.Height * s : Start.Y, _size.Width * s, _size.Height * s);
+            return Geo.Proportional(Start, Now, _size.Width / _size.Height, page);
         }
         private bool _placing;
         private PdfAnnotation At(PointF p) => Geo.Remap(_template, new RectangleF(PointF.Empty, _size), Box(p));

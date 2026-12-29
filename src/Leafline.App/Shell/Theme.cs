@@ -74,6 +74,36 @@ namespace Leafline.App
             if ((a & (ContentAlignment.MiddleLeft | ContentAlignment.MiddleCenter | ContentAlignment.MiddleRight)) != 0) flags |= TextFormatFlags.VerticalCenter | (c is Button || !(c is Label) ? TextFormatFlags.SingleLine : 0);
             TextRenderer.DrawText(e.Graphics, c.Text, c.Font, r, Current.SubtleText, flags);
         }
+        /// <summary>Windows has no dark up-down buttons.</summary>
+        static void Spinner(object sender, PaintEventArgs e)
+        {
+            var c = (Control)sender; var t = Current; int h = c.Height / 2; e.Graphics.Clear(t.Surface); using (var p = new Pen(t.Border)) { e.Graphics.DrawLine(p, 0, 0, 0, c.Height); e.Graphics.DrawLine(p, 0, h, c.Width, h); }
+            Arrow(e.Graphics, new Rectangle(0, 0, c.Width, h), true, c.Enabled); Arrow(e.Graphics, new Rectangle(0, h, c.Width, c.Height - h), false, c.Enabled);
+        }
+        internal static void Arrow(Graphics g, Rectangle r, bool up, bool enabled)
+        {
+            int s = Math.Max(3, Math.Min(r.Width, r.Height) / 4), x = r.X + r.Width / 2, y = r.Y + r.Height / 2, d = up ? -1 : 1; using (var b = new SolidBrush(enabled ? Current.Text : Current.SubtleText)) g.FillPolygon(b, new[] { new Point(x - s, y - d * s / 2), new Point(x + s, y - d * s / 2), new Point(x, y + d * s / 2 + d) });
+        }
+        static void Header(ListView l, bool dark)
+        {
+            if (l.View != View.Details || l.HeaderStyle == ColumnHeaderStyle.None) return;
+            l.DrawColumnHeader -= DrawHeader; l.DrawItem -= DrawDefault; l.DrawSubItem -= DrawSub; l.Resize -= Fill; l.OwnerDraw = dark; if (!dark) return;
+            l.DrawColumnHeader += DrawHeader; l.DrawItem += DrawDefault; l.DrawSubItem += DrawSub; l.Resize += Fill; Fill(l, EventArgs.Empty);
+        }
+        /// <summary>The header right of the last column stays white, so the last column fills the list.</summary>
+        static void Fill(object s, EventArgs e) { var l = (ListView)s; int used = 0; foreach (ColumnHeader h in l.Columns) used += h.Width; if (l.Columns.Count > 0 && used < l.ClientSize.Width) l.Columns[l.Columns.Count - 1].Width += l.ClientSize.Width - used; }
+        static void DrawDefault(object s, DrawListViewItemEventArgs e) => e.DrawDefault = !e.Item.Selected;
+        static void DrawSub(object s, DrawListViewSubItemEventArgs e)
+        {
+            if (!e.Item.Selected) { e.DrawDefault = true; return; }
+            using (var b = new SolidBrush(Current.Pressed)) e.Graphics.FillRectangle(b, e.Bounds); TextRenderer.DrawText(e.Graphics, e.SubItem.Text, e.Item.Font, Rectangle.Inflate(e.Bounds, -4, 0), Current.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | (e.Header.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : 0));
+        }
+        static void DrawHeader(object s, DrawListViewColumnHeaderEventArgs e)
+        {
+            var r = e.Bounds; if (e.ColumnIndex == ((ListView)s).Columns.Count - 1) { r.Width = Math.Max(r.Width, ((ListView)s).ClientSize.Width - r.X); e.Graphics.SetClip(r); }
+            using (var b = new SolidBrush(Current.Window)) e.Graphics.FillRectangle(b, r); using (var p = new Pen(Current.Border)) { e.Graphics.DrawLine(p, r.Left, r.Bottom - 1, r.Right, r.Bottom - 1); e.Graphics.DrawLine(p, e.Bounds.Right - 1, r.Top + 3, e.Bounds.Right - 1, r.Bottom - 4); }
+            TextRenderer.DrawText(e.Graphics, e.Header.Text, e.Font, Rectangle.Inflate(e.Bounds, -4, 0), Current.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | (e.Header.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : 0));
+        }
         static void ApplyTo(Control c, Theme t)
         {
             if (Equals(c.Tag, "notheme")) return;
@@ -91,11 +121,11 @@ namespace Leafline.App
                     if (tb.BorderStyle == BorderStyle.Fixed3D) tb.BorderStyle = BorderStyle.FixedSingle;
                     if (tb.Multiline) Native.DarkControl(tb, t.Dark);
                     break;
-                case ComboBox cb: cb.BackColor = t.Field; cb.ForeColor = t.Text; cb.FlatStyle = t.Dark ? FlatStyle.Flat : FlatStyle.Standard; break;
+                case ComboBox cb: cb.BackColor = t.Field; cb.ForeColor = t.Text; cb.FlatStyle = t.Dark ? FlatStyle.Flat : FlatStyle.Standard; ComboPainter.Attach(cb); break;
                 case TreeView tv: tv.BackColor = t.Surface; tv.ForeColor = t.Text; tv.LineColor = t.Border; Native.DarkControl(tv, t.Dark); break;
-                case ListView lv: lv.BackColor = t.Surface; lv.ForeColor = t.Text; Native.DarkControl(lv, t.Dark); break;
+                case ListView lv: lv.BackColor = t.Surface; lv.ForeColor = t.Text; Native.DarkControl(lv, t.Dark); Header(lv, t.Dark); break;
                 case ListBox lb: lb.BackColor = t.Surface; lb.ForeColor = t.Text; Native.DarkControl(lb, t.Dark); break;
-                case NumericUpDown nu: nu.BackColor = t.Field; nu.ForeColor = t.Text; return;
+                case NumericUpDown nu: nu.BackColor = t.Field; nu.ForeColor = t.Text; foreach (Control k in nu.Controls) if (!(k is TextBox)) { k.Paint -= Spinner; if (t.Dark) k.Paint += Spinner; k.Invalidate(); } return;
                 case DataGridView dg:
                     dg.BackgroundColor = t.Surface; dg.GridColor = t.Border; dg.EnableHeadersVisualStyles = !t.Dark;
                     dg.DefaultCellStyle.BackColor = t.Surface; dg.DefaultCellStyle.ForeColor = t.Text;
@@ -109,6 +139,36 @@ namespace Leafline.App
             if (c.ContextMenuStrip != null) c.ContextMenuStrip.Renderer = Renderer;
             foreach (Control k in c.Controls) ApplyTo(k, t);
             c.Invalidate();
+        }
+    }
+
+    /// <summary>Paints the button, the frame and the disabled state of combo boxes in the dark theme, where Windows leaves them white.</summary>
+    internal sealed class ComboPainter : NativeWindow
+    {
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(int color);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern int SetBkColor(IntPtr dc, int color);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern int SetTextColor(IntPtr dc, int color);
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ComboBox, ComboPainter> known = new System.Runtime.CompilerServices.ConditionalWeakTable<ComboBox, ComboPainter>();
+        readonly ComboBox box; IntPtr brush; int brushColor = -1;
+        ComboPainter(ComboBox c) { box = c; if (c.IsHandleCreated) AssignHandle(c.Handle); c.HandleCreated += (s, e) => AssignHandle(c.Handle); c.EnabledChanged += (s, e) => c.Invalidate(true); c.Disposed += (s, e) => { if (brush != IntPtr.Zero) DeleteObject(brush); brush = IntPtr.Zero; }; }
+        public static void Attach(ComboBox c) { if (!known.TryGetValue(c, out _)) known.Add(c, new ComboPainter(c)); c.Invalidate(true); }
+        protected override void WndProc(ref Message m)
+        {
+            var t = Theme.Current;
+            if (m.Msg == 0x138 && t.Dark) // WM_CTLCOLORSTATIC: the edit part while disabled
+            {
+                int c = ColorTranslator.ToWin32(t.Field); if (c != brushColor) { if (brush != IntPtr.Zero) DeleteObject(brush); brush = CreateSolidBrush(c); brushColor = c; }
+                SetBkColor(m.WParam, c); SetTextColor(m.WParam, ColorTranslator.ToWin32(t.SubtleText)); m.Result = brush; return;
+            }
+            base.WndProc(ref m); if (m.Msg != 0xF || !t.Dark || box.IsDisposed) return;
+            using (var g = Graphics.FromHwnd(Handle))
+            {
+                int w = box.Width, h = box.Height, b = SystemInformation.GetVerticalScrollBarWidthForDpi(box.DeviceDpi); var button = new Rectangle(w - b - 1, 1, b, h - 2);
+                if (!box.Enabled)
+                    using (var f = new SolidBrush(t.Field)) { if (box.DropDownStyle == ComboBoxStyle.DropDownList) { g.FillRectangle(f, 0, 0, w, h); TextRenderer.DrawText(g, box.Text, box.Font, new Rectangle(2, 0, w - b - 4, h), t.SubtleText, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix); } else using (var p = new Pen(t.Field, 6)) g.DrawRectangle(p, 1, 1, w - 3, h - 3); }
+                using (var f = new SolidBrush(t.Surface)) g.FillRectangle(f, button); Theme.Arrow(g, button, false, box.Enabled); using (var p = new Pen(t.Border)) g.DrawRectangle(p, 0, 0, w - 1, h - 1);
+            }
         }
     }
 

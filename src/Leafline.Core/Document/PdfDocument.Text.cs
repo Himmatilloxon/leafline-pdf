@@ -14,6 +14,7 @@ namespace Leafline.Core
     {
         public char[] Chars; public RectangleF[] Boxes;    // page space; empty for generated characters
         public bool[] Hyphens;                              // line-end hyphens; null when there are none
+        public List<TextSpan> Spans;                        // characters without places of their own; null when there are none
         public string String(int start, int length)
         {
             start = Math.Max(0, Math.Min(start, Chars.Length)); length = Math.Max(0, Math.Min(length, Chars.Length - start));
@@ -34,6 +35,7 @@ namespace Leafline.Core
             lock (_textCache) if (_textCache.TryGetValue(page, out var t)) return t;
             var geo = Geometry(page); int version = _version;
             var r = Native(h => ReadText(h.Text(page), geo));
+            if (HasReplacements(page)) r = Correct(r, ReadShown(page));
             lock (_textCache)
             {
                 if (version != _version) return r;
@@ -101,7 +103,7 @@ namespace Leafline.Core
             {
                 if (t.Chars[i] == '\r' || t.Chars[i] == '\n') { if (open) r.Add(cur); open = false; continue; }
                 var b = t.Boxes[i];
-                if (b.Width <= 0 || b.Height <= 0) continue;
+                if (b.Width <= 0 || b.Height <= 0 || t.Spans != null && t.Spans.Any(s => i >= s.Start && i < s.End)) continue;
                 if (open)
                 {
                     float oy = Math.Min(last.Bottom, b.Bottom) - Math.Max(last.Top, b.Top), ox = Math.Min(last.Right, b.Right) - Math.Max(last.Left, b.Left);
@@ -114,6 +116,7 @@ namespace Leafline.Core
                 open = true; last = b;
             }
             if (open) r.Add(cur);
+            if (t.Spans != null) foreach (var s in t.Spans) if (s.Start < end && s.End > start) r.AddRange(s.Rects);
             return r.ToArray();
         }
 
@@ -157,16 +160,17 @@ namespace Leafline.Core
                 if (page >= PageCount) continue;      // pages were removed while searching
                 TextPage t;
                 lock (_textCache) _textCache.TryGetValue(page, out t);
+                bool replaced = HasReplacements(page); var found = new List<SearchHit>();
+                if (t == null && replaced) t = LoadText(page);
                 if (t == null) t = Native(h => h.WithText(page, tp => ReadText(tp, null)));
                 foreach (var m in FindIn(t, needle, options))
                 {
                     if (t.Boxes == null) t = LoadText(page);
-                    yield return new SearchHit
-                    {
-                        Page = page, CharIndex = m.Key, Length = m.Value, Rects = Rects(t, m.Key, m.Value), Context = Context(t, m.Key, m.Value)
-                    };
+                    var hit = new SearchHit { Page = page, CharIndex = m.Key, Length = m.Value, Rects = Rects(t, m.Key, m.Value), Context = Context(t, m.Key, m.Value) };
+                    found.Add(hit); yield return hit;
                     ct.ThrowIfCancellationRequested();
                 }
+                if (replaced) foreach (var hit in HiddenHits(page, needle, options, found, t)) { yield return hit; ct.ThrowIfCancellationRequested(); }
             }
         }
 

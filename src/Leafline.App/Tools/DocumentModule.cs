@@ -32,7 +32,7 @@ namespace Leafline.App.Tools
 
             yield return Kit.Cmd("protect.set", "&Password and Permissions…", Protect, 100, "lock", SecurityOps.Protect);
             yield return Kit.Cmd("protect.remove", "&Remove Security…", Protect, 101, "unlock", SecurityOps.Remove, enabled: h => h.Document?.IsEncrypted == true);
-            yield return Kit.Cmd("protect.sanitize", "Remove &Hidden Information…", Protect, 200, "sanitize", SecurityOps.Sanitize, Mod);
+            yield return Kit.Cmd("protect.sanitize", "Remove &Hidden Information…", Protect, 200, "sanitize", SecurityOps.Sanitize, Mod, rewrites: true);
 
             yield return Kit.Cmd("redact.text", "Mark &Text", Redact, 100, "redact", h => MarkupActions.Run(h, AnnotationKind.Redaction), Mod, "Mark text for removal",
                 isChecked: h => h.View?.Tool is MarkupTool t && t.Name == Kit.Describe(AnnotationKind.Redaction));
@@ -40,7 +40,7 @@ namespace Leafline.App.Tools
             yield return Kit.Cmd("redact.pages", "Mark Whole &Pages…", Redact, 102, "marquee", RedactOps.Pages, Mod);
             yield return Kit.Cmd("redact.search", "&Search and Mark…", Redact, 103, "search", RedactOps.Search, Mod);
             yield return Kit.Cmd("redact.clear", "&Clear All Marks", Redact, 200, null, RedactOps.Clear, Mod);
-            yield return Kit.Cmd("redact.apply", "App&ly Redactions…", Redact, 300, "check", RedactOps.Apply, Mod);
+            yield return Kit.Cmd("redact.apply", "App&ly Redactions…", Redact, 300, "check", RedactOps.Apply, Mod, rewrites: true);
         }
     }
 
@@ -127,7 +127,7 @@ namespace Leafline.App.Tools
 
         public static void ExportImages(IAppHost h)
         {
-            var doc = h.Document;
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Exporting")) return;
             using (var d = new FormDialog(h, "Export pages as images", "Export"))
             {
                 var pages = d.Pages(doc, h.View); var fmt = d.Choice("Format", new[] { "PNG (sharp text)", "JPEG (small photos)", "TIFF" }); var dpi = d.Number("Resolution (dpi)", 150, 20, 1200, 0, 50);
@@ -148,7 +148,7 @@ namespace Leafline.App.Tools
             "Paragraphs and pictures are kept. Complex layouts, tables and columns will look different in Word.");
         private static void ToFile(IAppHost h, string title, string filter, string ext, Action<IPdfDocument, int[], string, IProgress<double>, System.Threading.CancellationToken> act, string note)
         {
-            var doc = h.Document;
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Exporting")) return;
             using (var d = new FormDialog(h, title, "Export"))
             {
                 var pages = d.Pages(doc, h.View); if (note != null) d.Note(note); if (!d.Run()) return;
@@ -163,7 +163,7 @@ namespace Leafline.App.Tools
         }
         public static void ExtractImages(IAppHost h)
         {
-            var doc = h.Document;
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Saving pictures")) return;
             using (var d = new FormDialog(h, "Save pictures inside the document", "Save"))
             {
                 var pages = d.Pages(doc, h.View); var min = d.Number("Skip pictures smaller than (pixels)", 16, 1, 5000); var dir = d.FileField("Folder", null, Folder(doc), PathKind.Folder);
@@ -185,7 +185,7 @@ namespace Leafline.App.Tools
 
         public static void Reduce(IAppHost h)
         {
-            var doc = h.Document;
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Saving a smaller copy") || !Kit.ConfirmRewrite(h, "Reducing the size")) return;
             using (var d = new FormDialog(h, "Reduce file size", "Save as…"))
             {
                 var preset = d.Choice("Quality", new[] { "Good for printing (220 dpi)", "Good for screen (150 dpi)", "Smallest (96 dpi)", "Custom" }, 1);

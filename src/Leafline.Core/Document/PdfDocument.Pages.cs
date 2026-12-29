@@ -109,21 +109,21 @@ namespace Leafline.Core
         {
             var root = Cos.Catalog["StructTreeRoot"] as CosRef;
             if (root == null) return;
-            var seen = new HashSet<int>(); var stack = new Stack<KeyValuePair<object, int>>();
-            stack.Push(new KeyValuePair<object, int>(root, 0));
+            var seen = new HashSet<int>(); var stack = new Stack<StructNode>(); stack.Push(new StructNode { Value = root });
+            void Strip(CosDict d) { foreach (var k in new[] { "ActualText", "Alt", "E", "T" }) if (d.Has(k)) { d[k] = null; Cos.Touch(d); } }
             while (stack.Count > 0 && seen.Count < 1000000)
             {
-                var top = stack.Pop(); int page = top.Value;
-                if (top.Key is CosRef r && !seen.Add(r.Num)) continue;
-                var o = Cos.Resolve(top.Key);
-                if (o is CosArray a) { foreach (var x in a.Items) if (x is CosRef || x is CosContainer) stack.Push(new KeyValuePair<object, int>(x, page)); continue; }
+                var top = stack.Pop(); if (top.Value is CosRef r && !seen.Add(r.Num)) continue;
+                var o = Cos.Resolve(top.Value);
+                if (o is CosArray a) { foreach (var x in a.Items) if (x is CosRef || x is CosContainer) stack.Push(new StructNode { Value = x, Page = top.Page, Parent = top.Parent }); continue; }
                 if (!(o is CosDict d)) continue;
-                if (d["Pg"] is CosRef pg) page = pg.Num;
-                if (pageNums.Contains(page) || page == 0 && d["Pg"] == null)
-                    foreach (var k in new[] { "ActualText", "Alt", "E", "T" }) if (d.Has(k)) { d[k] = null; Cos.Touch(d); }
-                if (d["K"] != null) stack.Push(new KeyValuePair<object, int>(d["K"], page));
+                int page = d["Pg"] is CosRef pg ? pg.Num : top.Page; var me = new StructNode { Dict = d, Parent = top.Parent };
+                if (pageNums.Contains(page)) for (var n = me; n != null; n = n.Parent) { if (n.Done) break; n.Done = true; Strip(n.Dict); }     // texts of the parents repeat those of the parts
+                else if (page == 0) Strip(d);
+                if (d["K"] != null) stack.Push(new StructNode { Value = d["K"], Page = page, Parent = me });
             }
         }
+        private sealed class StructNode { public object Value; public int Page; public StructNode Parent; public CosDict Dict; public bool Done; }
 
         void IPdfPages.Move(int[] pages, int insertBefore)
         {

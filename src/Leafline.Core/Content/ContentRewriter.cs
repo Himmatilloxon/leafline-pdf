@@ -9,7 +9,7 @@ namespace Leafline.Core
     internal sealed class GState
     {
         public Mx Ctm; public PdfFont Font; public string FontRes; public double Size, Tc, Tw, Th = 1, TL, Ts, LineWidth = 1; public int Tr;
-        public Color Fill = Color.Black; public object FillSpace; public string FillPattern, StrokePattern;
+        public Color Fill = Color.Black; public object FillSpace; public string FillPattern, StrokePattern; public ContentRewriter.PatternUse FillTile, StrokeTile;
         public GState Clone() => (GState)MemberwiseClone();
     }
 
@@ -86,9 +86,14 @@ namespace Leafline.Core
         protected sealed class Level
         {
             public CosDict Res; public Func<CosDict> Own; public bool Changed; public int Id;
-            public readonly HashSet<string> Used = new HashSet<string>();
+            public readonly HashSet<string> Used = new HashSet<string>(); public Level Parent; public Mx Base = Mx.Identity;
+            public readonly Dictionary<string, PatternUse> Patterns = new Dictionary<string, PatternUse>();
             public List<KeyValuePair<ContentOp, bool>> Marks = new List<KeyValuePair<ContentOp, bool>>();
         }
+        /// <summary>A tiling pattern as one content stream uses it.</summary>
+        internal sealed class PatternUse { public CosStream Pattern; public Mx Base; public bool Touched; public readonly List<ContentOp> Ops = new List<ContentOp>(); }
+        /// <summary>Forms were nested so deeply that some were not looked at.</summary>
+        public bool Incomplete { get; private set; }
         protected readonly PdfDocument Doc; protected readonly CosDocument Cos;
         private readonly Dictionary<CosDict, PdfFont> _fonts = new Dictionary<CosDict, PdfFont>();
         private readonly HashSet<CosStream> _open = new HashSet<CosStream>();
@@ -108,6 +113,16 @@ namespace Leafline.Core
         /// <summary>May drop replacement texts from marked content in which something was removed.</summary>
         protected virtual ContentOp OnMarkedEnd(ContentOp begin, Level l) => null;
 
+        /// <summary>Marked content begins or ends; props may be null.</summary>
+        protected virtual void OnMarkedOpen(ContentOp op, CosDict props) { }
+        protected virtual void OnMarkedClose() { }
+        /// <summary>Asks OnMarkedEnd about all marked content, not only where something was removed.</summary>
+        protected virtual bool EveryMark => false;
+        /// <summary>A marked point; may return a replacement.</summary>
+        protected virtual ContentOp OnPoint(ContentOp op, CosDict props) => null;
+        /// <summary>Returns a changed copy of a pattern whose Touched flag was set.</summary>
+        protected virtual CosRef OnPattern(PatternUse p) => null;
+
         /// <summary>Processes a page and stores the result. Returns whether anything changed.</summary>
         public bool RunPage(int index)
         {
@@ -115,10 +130,30 @@ namespace Leafline.Core
             var res = Cos.Resolve(Cos.Inherited(page, "Resources")) as CosDict ?? new CosDict();
             var l = new Level { Res = res, Id = _levels++ }; l.Own = () => { l.Res = Doc.OwnResources(page); Cos.Touch(page); return l.Res; };
             var o = Run(Doc.ContentBytes(page), l, new GState { Ctm = Mx.Identity }, 0);
+            FinishPatterns(o, l);
             if (!l.Changed) return false;
             page["Contents"] = Cos.Add(CosStream.Flate(null, ContentParser.Write(o)));
             Scan(o, l.Used); page["Resources"] = Prune(l); Cos.Touch(page);
             return true;
+        }
+
+        /// <summary>Processes a stream on its own, such as a pattern cell. Returns a changed copy or null.</summary>
+        public CosRef RunStream(CosStream s, Mx ctm) { _seq = 0; _levels = 0; return Form(s, new Level { Res = new CosDict() }, new GState { Ctm = ctm }, 0, false); }
+
+        private void FinishPatterns(List<ContentOp> o, Level l)
+        {
+            foreach (var p in l.Patterns.Values)
+            {
+                if (!p.Touched || !(OnPattern(p) is CosRef r)) continue;
+                var name = Put(l, "Pattern", r, "LFp"); l.Changed = true;
+                for (int i = 0; i < o.Count; i++) if (p.Ops.Contains(o[i])) { var a = o[i].Args.ToArray(); a[a.Length - 1] = new CosName(name); o[i] = new ContentOp(o[i].Name, a); }
+            }
+        }
+        private static PatternUse Pattern(Level l, CosDocument cos, string name, ContentOp op)
+        {
+            if (!(cos.Resolve(cos.Dict(l.Res, "Pattern")?[name]) is CosStream s)) return null;
+            if (!l.Patterns.TryGetValue(name, out var p)) l.Patterns[name] = p = new PatternUse { Pattern = s, Base = l.Base };
+            p.Ops.Add(op); return p;
         }
 
         /// <summary>Notes the resource names in finished operators. Names that were replaced must not count.</summary>
@@ -164,6 +199,13 @@ namespace Leafline.Core
             var o = new List<ContentOp>(); var stack = new Stack<GState>(); Mx tm = Mx.Identity, line = Mx.Identity; double along = 0;
             List<ContentOp> path = null; string clip = null; var marks = new Stack<KeyValuePair<int, bool>>(); int hidden = 0;
             void NewLine(double x, double y) { line = new Mx(1, 0, 0, 1, x, y) * line; tm = line; along = 0; }
+            void CloseMark()
+            {
+                var top = marks.Pop(); if (top.Value) { hidden--; return; }
+                OnMarkedClose(); if (l.Marks.Count == 0) return;
+                var mk = l.Marks[l.Marks.Count - 1]; l.Marks.RemoveAt(l.Marks.Count - 1);
+                if ((mk.Value || EveryMark) && OnMarkedEnd(mk.Key, l) is ContentOp nb) { o[top.Key] = nb; l.Changed = true; }
+            }
             void Emit(ContentOp op, List<ContentOp> repl) { if (repl == null) { o.Add(op); return; } o.AddRange(repl); l.Changed = true; }
             foreach (var op in ContentParser.Parse(content))
             {
@@ -211,16 +253,16 @@ namespace Leafline.Core
                         tm = (v ? new Mx(1, 0, 0, 1, 0, at) : new Mx(1, 0, 0, 1, at, 0)) * tm; along += at;
                         continue;
                     }
-                    case "g": s.Fill = Gray(op.Num(0)); s.FillSpace = null; s.FillPattern = null; break;
-                    case "rg": s.Fill = FromRgb(op.Num(0), op.Num(1), op.Num(2)); s.FillPattern = null; break;
-                    case "k": s.Fill = FromCmyk(op.Num(0), op.Num(1), op.Num(2), op.Num(3)); s.FillPattern = null; break;
-                    case "G": case "RG": case "K": s.StrokePattern = null; break;
-                    case "cs": s.FillSpace = Cos.Resolve(Res(l, "ColorSpace", op.NameArg(0))) ?? (op.Args.Count > 0 ? op.Args[0] : null); s.Fill = Color.Black; s.FillPattern = null; break;
-                    case "CS": Res(l, "ColorSpace", op.NameArg(0)); s.StrokePattern = null; break;
+                    case "g": s.Fill = Gray(op.Num(0)); s.FillSpace = null; s.FillPattern = null; s.FillTile = null; break;
+                    case "rg": s.Fill = FromRgb(op.Num(0), op.Num(1), op.Num(2)); s.FillPattern = null; s.FillTile = null; break;
+                    case "k": s.Fill = FromCmyk(op.Num(0), op.Num(1), op.Num(2), op.Num(3)); s.FillPattern = null; s.FillTile = null; break;
+                    case "G": case "RG": case "K": s.StrokePattern = null; s.StrokeTile = null; break;
+                    case "cs": s.FillSpace = Cos.Resolve(Res(l, "ColorSpace", op.NameArg(0))) ?? (op.Args.Count > 0 ? op.Args[0] : null); s.Fill = Color.Black; s.FillPattern = null; s.FillTile = null; break;
+                    case "CS": Res(l, "ColorSpace", op.NameArg(0)); s.StrokePattern = null; s.StrokeTile = null; break;
                     case "sc": case "scn":
-                        s.FillPattern = op.NameArg(op.Args.Count - 1); if (s.FillPattern != null) { Res(l, "Pattern", s.FillPattern); break; }
+                        s.FillPattern = op.NameArg(op.Args.Count - 1); s.FillTile = null; if (s.FillPattern != null) { s.FillTile = Pattern(l, Cos, s.FillPattern, op); break; }
                         s.Fill = Convert(s.FillSpace, op); break;
-                    case "SC": case "SCN": s.StrokePattern = op.NameArg(op.Args.Count - 1); if (s.StrokePattern != null) Res(l, "Pattern", s.StrokePattern); break;
+                    case "SC": case "SCN": s.StrokePattern = op.NameArg(op.Args.Count - 1); s.StrokeTile = s.StrokePattern == null ? null : Pattern(l, Cos, s.StrokePattern, op); break;
                     case "m": case "l": case "c": case "v": case "y": case "h": case "re": (path = path ?? new List<ContentOp>()).Add(op); continue;
                     case "W": case "W*": clip = op.Name; continue;
                     case "S": case "s": case "f": case "F": case "f*": case "B": case "B*": case "b": case "b*": case "n":
@@ -245,6 +287,7 @@ namespace Leafline.Core
                         var nf = Form(x, l, s, depth); if (nf == null) break;
                         Emit(op, new List<ContentOp> { new ContentOp("Do", new CosName(Put(l, "XObject", nf, "LFf"))) }); continue;
                     }
+                    case "DP": if (OnPoint(op, Props(l, op)) is ContentOp np) { o.Add(np); l.Changed = true; continue; } break;
                     case "BMC": case "BDC":
                     {
                         if (op.Name == "BDC" && op.NameArg(1) != null)
@@ -252,43 +295,40 @@ namespace Leafline.Core
                             var props = Res(l, "Properties", op.NameArg(1));
                             if (HiddenLayer != null && op.NameArg(0) == "OC" && props != null && HiddenLayer(props)) { hidden++; marks.Push(new KeyValuePair<int, bool>(o.Count, true)); break; }
                         }
-                        marks.Push(new KeyValuePair<int, bool>(o.Count, false)); l.Marks.Add(new KeyValuePair<ContentOp, bool>(op, false)); break;
+                        marks.Push(new KeyValuePair<int, bool>(o.Count, false)); l.Marks.Add(new KeyValuePair<ContentOp, bool>(op, false)); OnMarkedOpen(op, Props(l, op)); break;
                     }
                     case "EMC":
-                        if (marks.Count == 0) break;
-                        var top = marks.Pop(); if (top.Value) { hidden--; break; }
-                        if (l.Marks.Count > 0)
-                        {
-                            var mk = l.Marks[l.Marks.Count - 1]; l.Marks.RemoveAt(l.Marks.Count - 1);
-                            if (mk.Value && OnMarkedEnd(mk.Key, l) is ContentOp nb) { o[top.Key] = nb; l.Changed = true; }
-                        }
-                        break;
+                        if (marks.Count > 0) CloseMark(); break;
                 }
                 o.Add(op);
             }
+            while (marks.Count > 0) CloseMark();      // sequences may lack their end
             return o;
         }
-        /// <summary>Notes that something inside the open marked-content sequences was removed.</summary>
-        protected static void Dirty(Level l) { for (int i = 0; i < l.Marks.Count; i++) l.Marks[i] = new KeyValuePair<ContentOp, bool>(l.Marks[i].Key, true); }
+        protected CosDict Props(Level l, ContentOp op) => op.Args.Count < 2 ? null : op.Args[1] as CosDict ?? Cos.Resolve(Res(l, "Properties", op.NameArg(1))) as CosDict;
+        /// <summary>Notes that something inside the open marked-content sequences was removed, including those around the form.</summary>
+        protected static void Dirty(Level l) { for (; l != null; l = l.Parent) for (int i = 0; i < l.Marks.Count; i++) l.Marks[i] = new KeyValuePair<ContentOp, bool>(l.Marks[i].Key, true); }
 
         protected static List<ContentOp> Plain(PathOp p, string paint) { var r = new List<ContentOp>(p.Build); if (p.Clip != null) r.Add(new ContentOp(p.Clip)); r.Add(paint == null ? p.Paint : new ContentOp(paint)); return r; }
 
         /// <summary>Returns a changed copy of a form, or null.</summary>
-        private CosRef Form(CosStream f, Level parent, GState s, int depth)
+        private CosRef Form(CosStream f, Level parent, GState s, int depth, bool matrix = true)
         {
-            if (depth > 14 || !_open.Add(f)) return null;
+            if (depth > 14) { Incomplete = true; return null; }
+            if (!_open.Add(f)) return null;
             try
             {
-                var ctm = Mx.From(Cos.Nums(f.Dict, "Matrix")) * s.Ctm;
+                var ctm = matrix ? Mx.From(Cos.Nums(f.Dict, "Matrix")) * s.Ctm : s.Ctm;
                 var own = Cos.Dict(f.Dict, "Resources"); Level l;
                 // A form without resources borrows those of the page, so its names must be seen even when it is not affected.
                 if (own != null && !OnForm(f, ctm)) return null;
                 if (own == null) { l = new Level { Res = parent.Res, Id = _levels++ }; }
                 else l = new Level { Res = own, Id = _levels++ };
+                l.Parent = parent; l.Base = ctm;
                 bool copied = false; l.Own = () => { if (!copied) { var c = new CosDict(); foreach (var kv in l.Res.Items) c[kv.Key] = Cos.Resolve(kv.Value) is CosDict cd ? Copy(cd) : kv.Value; l.Res = c; copied = true; } return l.Res; };
                 var st = s.Clone(); st.Ctm = ctm;
                 var o = Run(Cos.Decode(f), l, st, depth + 1);
-                Scan(o, l.Used);
+                FinishPatterns(o, l); Scan(o, l.Used);
                 if (l.Changed)
                 {
                     var d = Copy(f.Dict); foreach (var k in new[] { "Filter", "DecodeParms", "Length", "F", "FFilter", "FDecodeParms", "PieceInfo", "LastModified", "Metadata", "StructParents", "StructParent" }) d[k] = null;

@@ -37,9 +37,9 @@ namespace Leafline.App
             AppDomain.CurrentDomain.UnhandledException += (s, e) => Log("Fatal: " + e.ExceptionObject); TaskScheduler.UnobservedTaskException += (s, e) => { Log("Task: " + e.Exception); e.SetObserved(); };
 
             // Load the first file while the window is being built.
-            Task<IPdfDocument> early = null; if (files.Length > 0) { var first = files[0]; early = Task.Run(() => PdfEngine.Open(first)); early.ContinueWith(t => { var ignored = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted); }
+            Task<IPdfDocument> early = null; if (files.Length > 0) { var first = files[0]; early = Task.Run(() => PdfEngine.Open(first)); early.ContinueWith(t => WarmUp(t.Result), TaskContinuationOptions.OnlyOnRanToCompletion); early.ContinueWith(t => { var ignored = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted); }
             Theme.Select(Option("--theme") ?? settings.Get("theme", "system"));
-            using (var form = new MainForm(settings, shot != null))
+            using (var form = new MainForm(settings, shot != null, files.Length > 0))
             {
                 Application.EnterThreadModal += (s, e) => form.Post(() => { foreach (Form f in Application.OpenForms) if (f != form && !(f is DialogBase) && f.Tag as string != "themed") { f.Tag = f.Tag ?? "themed"; Theme.Apply(f); } });
                 if (files.Length > 0) { form.Early = early; form.EarlyPath = files[0]; }
@@ -50,7 +50,7 @@ namespace Leafline.App
                     if (early != null && !settings.Flag("restoreSession", false)) form.Load += (s, e) => { try { if (early.Wait(200)) form.OpenFile(files[0]); } catch (AggregateException) { /* reported after the window is shown */ } };
                     Trace(form); form.Shown += (s, e) => form.Post(() =>
                     {
-                        if (settings.Flag("restoreSession", false)) form.ReopenSession(); foreach (var f in files) form.OpenFile(f);
+                        if (settings.Flag("restoreSession", false)) form.ReopenSession(); foreach (var f in files) form.OpenFile(f); if (form.Tab == null) form.ShowHome(true);
                         form.Post(form.OfferRecovery);
                     });
                     Application.Run(form);
@@ -58,6 +58,12 @@ namespace Leafline.App
             }
             return 0;
         }
+        /// <summary>A small picture of the first page loads its fonts and images while the window is still being built. It gives way as soon as the real rendering starts.</summary>
+        static void WarmUp(IPdfDocument d)
+        {
+            try { if (d.PageCount == 0) return; var s = d.GetPageSize(0); float k = 300 / Math.Max(1, Math.Max(s.Width, s.Height)); d.Render(0, k, new Rectangle(0, 0, Math.Max(1, (int)(s.Width * k)), Math.Max(1, (int)(s.Height * k))), 0, RenderFlags.Default, warm.Token)?.Dispose(); } catch (Exception) { /* the viewer reports problems */ }
+        }
+        internal static readonly CancellationTokenSource warm = new CancellationTokenSource();
         static string Full(string p) { try { return Path.GetFullPath(p); } catch { return p; } }
 
         static void Report(Exception e)
@@ -97,7 +103,7 @@ namespace Leafline.App
             };
             form.Shown += (s, e) => form.Post(() =>
             {
-                if (File.Exists(pdf)) form.OpenFile(pdf); if (option("--page") is string p && form.Tab != null) form.Tab.View.GoTo(int.Parse(p) - 1); if (option("--zoom") is string zoom) form.Tab?.View.SetZoom(float.Parse(zoom) / 100); if (option("--pane") is string pane) form.Tab?.Nav.Show(pane); if (option("--side") is string side) form.ShowSidePane(side); timer.Start();
+                if (File.Exists(pdf)) form.OpenFile(pdf); if (form.Tab == null) form.ShowHome(true); if (option("--page") is string p && form.Tab != null) form.Tab.View.GoTo(int.Parse(p) - 1); if (option("--zoom") is string zoom) form.Tab?.View.SetZoom(float.Parse(zoom) / 100); if (option("--pane") is string pane) form.Tab?.Nav.Show(pane); if (option("--side") is string side) form.ShowSidePane(side); timer.Start();
             });
             Application.Run(form); timer.Dispose();
         }

@@ -19,8 +19,8 @@ namespace Leafline.App.Printing
             if ((doc.Permissions & PdfPermissions.PrintHighQuality) == 0) dpi = Math.Min(dpi, 150); if (sheets.Count == 0) throw new PdfException("There are no pages to print.");
             using (var job = new PrintDocument { PrinterSettings = printer, DefaultPageSettings = page, PrintController = new StandardPrintController(), OriginAtMargins = false, DocumentName = doc.FilePath == null ? "Leafline PDF" : System.IO.Path.GetFileName(doc.FilePath) })
             {
-                int i = 0; Exception problem = null;
-                job.QueryPageSettings += (s, e) => { if (ct.IsCancellationRequested) { e.Cancel = true; return; } var sheet = sheets[i]; e.PageSettings.Landscape = sheet.Landscape; if (paperFromPage) { var z = sheet.Size; float w = Math.Min(z.Width, z.Height), h = Math.Max(z.Width, z.Height); e.PageSettings.PaperSize = Match(printer, w, h); } };
+                int i = 0; Exception problem = null; var sizes = paperFromPage ? new Papers(printer) : null;
+                job.QueryPageSettings += (s, e) => { if (ct.IsCancellationRequested) { e.Cancel = true; return; } var sheet = sheets[i]; e.PageSettings.Landscape = sheet.Landscape; if (paperFromPage) { var z = sheet.Size; float w = Math.Min(z.Width, z.Height), h = Math.Max(z.Width, z.Height); e.PageSettings.PaperSize = sizes.Match(w, h); } };
                 job.PrintPage += (s, e) =>
                 {
                     try
@@ -33,9 +33,16 @@ namespace Leafline.App.Printing
                 job.Print(); if (problem != null && !(problem is OperationCanceledException)) throw new PdfException("Printing stopped: " + problem.Message, problem); ct.ThrowIfCancellationRequested();
             }
         }
-        static PaperSize Match(PrinterSettings p, float w, float h)
+        /// <summary>Asking the driver for its sizes is slow, so it is done once per job.</summary>
+        sealed class Papers
         {
-            foreach (PaperSize s in p.PaperSizes) if (Math.Abs(s.Width * 0.72f - w) < 4 && Math.Abs(s.Height * 0.72f - h) < 4) return s; return new PaperSize("PDF page", (int)Math.Round(w / 0.72f), (int)Math.Round(h / 0.72f));
+            readonly List<PaperSize> all = new List<PaperSize>(); readonly Dictionary<(int, int), PaperSize> found = new Dictionary<(int, int), PaperSize>();
+            public Papers(PrinterSettings p) { foreach (PaperSize s in p.PaperSizes) all.Add(s); }
+            public PaperSize Match(float w, float h) { var k = ((int)(w * 10), (int)(h * 10)); return found.TryGetValue(k, out var s) ? s : found[k] = Find(w, h); }
+            PaperSize Find(float w, float h)
+            {
+            foreach (var s in all) if (Math.Abs(s.Width * 0.72f - w) < 4 && Math.Abs(s.Height * 0.72f - h) < 4) return s; return new PaperSize("PDF page", (int)Math.Round(w / 0.72f), (int)Math.Round(h / 0.72f));
+            }
         }
         /// <summary>g uses points with the origin at the corner of the sheet. Also used for the preview.</summary>
         public static void Draw(Graphics g, IPdfDocument doc, Sheet sheet, RenderFlags flags, float dpi, bool borders, CancellationToken ct)
