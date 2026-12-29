@@ -245,17 +245,19 @@ namespace Leafline.App
                 var k = new TileKey { Page = p, Scale = sk, Rotation = rotation, X = o.X, Y = o.Y };
                 if (cache.Peek(this, k) == null) { complete = false; bad |= failed.Contains(k); }
             }
-            g.CompositingMode = CompositingMode.SourceCopy; g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.CompositingMode = CompositingMode.SourceCopy; g.PixelOffsetMode = PixelOffsetMode.Half; g.InterpolationMode = InterpolationMode.NearestNeighbor;
             if (!complete)
             {
-                using (var b = new SolidBrush(PageColors.Paper(colors))) g.FillRectangle(b, part);
-                g.InterpolationMode = InterpolationMode.Bilinear;
-                var pv = cache.Get(this, PreviewKey(p));
-                if (pv != null) DrawScaled(g, pv.Image, r, part);
-                foreach (var e in cache.Of(this, p).Where(e => !e.Key.IsPreview && e.Key.Scale != sk && e.Key.Rotation == rotation).Reverse().ToArray())
+                // One layer per spot: scaling every picture left from earlier zoom steps took hundreds of milliseconds.
+                RectangleF Place(BitmapCache.Entry e) { float f = (float)sk / e.Key.Scale; return new RectangleF(r.X + e.Key.X * f, r.Y + e.Key.Y * f, e.Image.Width * f, e.Image.Height * f); }
+                var old = cache.Of(this, p).Where(e => !e.Key.IsPreview && e.Key.Scale != sk && e.Key.Rotation == rotation).ToArray(); var inner = RectangleF.Inflate(part, -1.5f, -1.5f);
+                var whole = old.Where(e => Place(e).Contains(inner)).OrderByDescending(e => e.Version).ThenBy(e => Math.Abs(Math.Log((double)e.Key.Scale / sk))).FirstOrDefault();
+                if (whole != null) DrawScaled(g, whole.Image, Place(whole), part);
+                else
                 {
-                    float f = (float)sk / e.Key.Scale;
-                    DrawScaled(g, e.Image, new RectangleF(r.X + e.Key.X * f, r.Y + e.Key.Y * f, e.Image.Width * f, e.Image.Height * f), part);
+                    using (var b = new SolidBrush(PageColors.Paper(colors))) g.FillRectangle(b, part);
+                    var pv = cache.Get(this, PreviewKey(p)); if (pv != null) DrawScaled(g, pv.Image, r, part);
+                    if (old.Length > 0) { int near = old[0].Key.Scale; foreach (var e in old) if (e.Key.Scale == near) DrawScaled(g, e.Image, Place(e), part); } // most recently used level
                 }
             }
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
@@ -268,12 +270,35 @@ namespace Leafline.App
             g.CompositingMode = CompositingMode.SourceOver; g.PixelOffsetMode = PixelOffsetMode.Default;
             if (bad) TextRenderer.DrawText(g, "This page cannot be displayed", Font, Rectangle.Intersect(r, new Rectangle(0, 0, ViewW, ViewH)), Color.Firebrick, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
-        /// <summary>Draws only the visible part of an enlarged bitmap; GDI+ is slow with huge destinations.</summary>
-        static void DrawScaled(Graphics g, Bitmap b, RectangleF dest, Rectangle part)
+        /// <summary>Draws the visible part of a stretched bitmap. Fixed-point bilinear, about ten times as fast as GDI+.</summary>
+        static unsafe void DrawScaled(Graphics g, Bitmap b, RectangleF dest, Rectangle part)
         {
-            var seen = RectangleF.Intersect(dest, part); if (seen.Width < 1 || seen.Height < 1) return;
-            float fx = b.Width / dest.Width, fy = b.Height / dest.Height;
-            g.DrawImage(b, seen, new RectangleF((seen.X - dest.X) * fx, (seen.Y - dest.Y) * fy, Math.Max(0.01f, seen.Width * fx), Math.Max(0.01f, seen.Height * fy)), GraphicsUnit.Pixel);
+            var seen = Rectangle.Intersect(Rectangle.Round(dest), part); int w = seen.Width, h = seen.Height, sw = b.Width, sh = b.Height; if (w < 1 || h < 1) return;
+            var x0 = new int[w]; var wx = new int[w]; Axis(x0, wx, seen.X - dest.X, sw / dest.Width, sw); var y0 = new int[h]; var wy = new int[h]; Axis(y0, wy, seen.Y - dest.Y, sh / dest.Height, sh);
+            using (var o = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
+            {
+                var s = b.LockBits(new Rectangle(0, 0, sw, sh), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb); var d = o.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb); int right = sw > 1 ? 1 : 0;
+                try
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        uint* q = (uint*)((byte*)d.Scan0 + (long)y * d.Stride), a = (uint*)((byte*)s.Scan0 + (long)y0[y] * s.Stride), c = sh > 1 ? (uint*)((byte*)a + s.Stride) : a; uint v = (uint)wy[y];
+                        for (int x = 0; x < w; x++)
+                        {
+                            int i = x0[x]; uint u = (uint)wx[x], p = a[i], n = a[i + right], k = c[i], m = c[i + right]; if (p == n && p == k && p == m) { q[x] = p; continue; } // paper
+                            uint tl = ((p & 0xFF00FF) * (256 - u) + (n & 0xFF00FF) * u) >> 8 & 0xFF00FF, th = ((p >> 8 & 0xFF00FF) * (256 - u) + (n >> 8 & 0xFF00FF) * u) >> 8 & 0xFF00FF;
+                            uint bl = ((k & 0xFF00FF) * (256 - u) + (m & 0xFF00FF) * u) >> 8 & 0xFF00FF, bh = ((k >> 8 & 0xFF00FF) * (256 - u) + (m >> 8 & 0xFF00FF) * u) >> 8 & 0xFF00FF;
+                            q[x] = ((tl * (256 - v) + bl * v) >> 8 & 0xFF00FF) | ((th * (256 - v) + bh * v) & 0xFF00FF00);
+                        }
+                    }
+                }
+                finally { b.UnlockBits(s); o.UnlockBits(d); }
+                g.DrawImage(o, seen, 0, 0, w, h, GraphicsUnit.Pixel);
+            }
+        }
+        static void Axis(int[] at, int[] weight, float offset, float step, int size)
+        {
+            for (int i = 0; i < at.Length; i++) { float f = Math.Max(0, Math.Min(size - 1, (offset + i + 0.5f) * step - 0.5f)); int k = Math.Max(0, Math.Min(size - 2, (int)f)); at[i] = k; weight[i] = size > 1 ? (int)((f - k) * 256) : 0; }
         }
         void PaintPageOverlay(Graphics g, int p, Rectangle part)
         {
