@@ -13,7 +13,13 @@ namespace Leafline.App
     {
         public readonly IPdfDocument Document; public readonly PdfViewerControl View; public readonly NavigationHost Nav; public readonly FindBar Find;
         readonly MainForm shell; readonly string title; Panel banner;
-        public string RecoveryFile; public DateTime FileTime; public bool SignatureAccepted; public int MarksAccepted; public bool RepairSaved;
+        /// <summary>Copy kept in case of a crash. Deleted only after saving or when the user gives the changes up.</summary>
+        public string RecoveryFile;
+        /// <summary>Original path (or name) of a document opened from a recovery copy; null once it is saved.</summary>
+        public string RecoveredFrom;
+        /// <summary>Closing would lose something.</summary>
+        public bool Unsaved => Document.IsModified || RecoveredFrom != null;
+        public DateTime FileTime; public bool SignatureAccepted; public int MarksAccepted; public bool RepairSaved;
 
         public DocumentTab(MainForm owner, IPdfDocument doc, string name)
         {
@@ -24,9 +30,9 @@ namespace Leafline.App
             ResumeLayout(false); doc.Changed += Changed; View.ThumbnailSelection = () => Nav.Thumbnails?.SelectionForCommands();
             TouchFile();
         }
-        public void TouchFile() { try { FileTime = Document.FilePath == null ? default : File.GetLastWriteTimeUtc(Document.FilePath); } catch { FileTime = default; } }
-        public string FileName => Document.FilePath != null ? Path.GetFileName(Document.FilePath) : title ?? "Untitled";
-        public string Caption => (Document.IsModified ? "*" : "") + FileName;
+        public void TouchFile() { try { FileTime = Document.FilePath == null || RecoveredFrom != null ? default : File.GetLastWriteTimeUtc(Document.FilePath); } catch { FileTime = default; } }
+        public string FileName => RecoveredFrom != null ? Path.GetFileName(RecoveredFrom) : Document.FilePath != null ? Path.GetFileName(Document.FilePath) : title ?? "Untitled";
+        public string Caption => (Unsaved ? "*" : "") + FileName;
         void Changed(object s, DocumentChangedEventArgs e)
         {
             this.Post(() =>
