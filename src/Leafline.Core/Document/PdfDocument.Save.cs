@@ -139,7 +139,7 @@ namespace Leafline.Core
             using (EngineLock.Enter()) { _host?.Dispose(); _host = null; _stale = true; }
             Store.Dispose();
             Store = store; Cos = cos; _password = pw; _protection = cos.Crypt; _fileId = CosWriter.FileId(cos);
-            _securityChanged = false; _forceFull = false; _redacted = false; _signedBase = false; _rebuilt = false;
+            _securityChanged = false; _forceFull = false; _redacted = false; _signedBase = false;
             _undo.Clear(); _redo.Clear();
             _layerState.Clear();
             Invalidate();

@@ -1,0 +1,54 @@
+namespace Leafline.Core.Fonts
+{
+    /// <summary>Advance widths of the 14 standard fonts for codes 32-255, two characters per width: (a-48)*40 + (b-48).</summary>
+    internal static class StandardWidths
+    {
+        public const string Helvetica =
+            "6V6V8S=T=TF9@K4O8=8=9M>H6V8=6V6V=T=T=T=T=T=T=T=T=T=T6V6V>H>H>H=TI?@K@KB2B2@K?;CBB26V<D@K=TDQB2CB@KCBB2@K?;B2@KGH" +
+            "@K@K?;6V6V6V;M=T8==T=T<D=T=T6V=T=T5F5F<D5FDQ=T=T=T=T8=<D6V=T<DB2<D<D<D8>6D8>>H00=T8N5F=T8=I0=T=T8=I0@K8=I08N?;8N" +
+            "8N5F5F8=8=8N=TI08=I0<D8=GH8N<D@K6V8==T=T=T=T6D=T8=BA9:=T>H8=BA8=:0>H8=8=8==T=A6V8=8=95=TDRDRDR?;@K@K@K@K@K@KI0B2" +
+            "@K@K@K@K6V6V6V6VB2B2CBCBCBCBCB>HCBB2B2B2B2@K@K?;=T=T=T=T=T=TF9<D=T=T=T=T6V6V6V6V=T=T=T=T=T=T=T>H?;=T=T=T=T<D=T<D";
+        public const string HelveticaBold =
+            "6V8=;R=T=TF9B25V8=8=9M>H6V8=6V6V=T=T=T=T=T=T=T=T=T=T8=8=>H>H>H?;H?B2B2B2B2@K?;CBB26V=TB2?;DQB2CB@KCBB2@K?;B2@KGH" +
+            "@K@K?;8=6V8=>H=T8==T?;=T?;=T8=?;?;6V6V=T6VF9?;?;?;?;9M=T8=?;=TCB=T=T<D9M709M>H00=T8N6V=T<DI0=T=T8=I0@K8=I08N?;8N" +
+            "8N6V6V<D<D8N=TI08=I0=T8=GH8N<D@K6V8==T=T=T=T70=T8=BA9:=T>H8=BA8=:0>H8=8=8=?;=T6V8=8=95=TDRDRDR?;B2B2B2B2B2B2I0B2" +
+            "@K@K@K@K6V6V6V6VB2B2CBCBCBCBCB>HCBB2B2B2B2@K@K?;=T=T=T=T=T=TF9=T=T=T=T=T6V6V6V6V?;?;?;?;?;?;?;>H?;?;?;?;?;=T?;=T";
+        public const string Times =
+            "6:8=:8<D<DDQCB4D8=8=<D>46:8=6:6V<D<D<D<D<D<D<D<D<D<D6V6V>4>4>4;4G1B2@K@KB2?;=TB2B28=9MB2?;F9B2B2=TB2@K=T?;B2B2GH" +
+            "B2B2?;8=6V8=;M<D8=;4<D;4<D;48=<D<D6V6V<D6VCB<D<D<D<D8=9M6V<D<DB2<D<D;4<050<0=E00<D8N8=<D;4I0<D<D8=I0=T8=F98N?;8N" +
+            "8N8=8=;4;48N<DI08=HD9M8=B28N;4B26:8=<D<D<D<D50<D8=C06T<D>48=C08=:0>47D7D8=<D;=6:8=7D7N<DBNBNBN;4B2B2B2B2B2B2F9@K" +
+            "?;?;?;?;8=8=8=8=B2B2B2B2B2B2B2>4B2B2B2B2B2B2=T<D;4;4;4;4;4;4@K;4;4;4;4;46V6V6V6V<D<D<D<D<D<D<D>4<D<D<D<D<D<D<D<D";
+        public const string TimesBold =
+            "6:8==S<D<DI0DQ6V8=8=<D>:6:8=6:6V<D<D<D<D<D<D<D<D<D<D8=8=>:>:>:<DG:B2@KB2B2@K?;CBCB9M<DCB@KGHB2CB?;CBB2=T@KB2B2I0" +
+            "B2B2@K8=6V8=>E<D8=<D=T;4=T;48=<D=T6V8==T6VDQ=T<D=T=T;49M8==T<DB2<D<D;49R5D9R=000<D8N8=<D<DI0<D<D8=I0=T8=I08N@K8N" +
+            "8N8=8=<D<D8N<DI08=I09M8=B28N;4B26:8=<D<D<D<D5D<D8=BK7D<D>:8=BK8=:0>:7D7D8==T=D6:8=7D8:<DBNBNBN<DB2B2B2B2B2B2I0B2" +
+            "@K@K@K@K9M9M9M9MB2B2CBCBCBCBCB>:CBB2B2B2B2B2?;=T<D<D<D<D<D<DB2;4;4;4;4;46V6V6V6V<D=T<D<D<D<D<D>:<D=T=T=T=T<D=T<D";
+        public const string TimesItalic =
+            "6:8=:D<D<DDQCB5>8=8=<D@S6:8=6:6V<D<D<D<D<D<D<D<D<D<D8=8=@S@S@S<DG0?;?;@KB2?;?;B2B28=;4@K=TDQ@KB2?;B2?;<D=TB2?;DQ" +
+            "?;=T=T9M6V9M:F<D8=<D<D;4<D;46V<D<D6V6V;46VB2<D<D<D<D9M9M6V<D;4@K;4;49M:06S:0=E00<D8N8=<D=TF9<D<D8=I0<D8=GH8N=T8N" +
+            "8N8=8==T=T8N<DF98=HD9M8=@K8N9M=T6:9M<D<D<D<D6S<D8=C06T<D@S8=C08=:0@S7D7D8=<D=36:8=7D7N<DBNBNBN<D?;?;?;?;?;?;F9@K" +
+            "?;?;?;?;8=8=8=8=B2@KB2B2B2B2B2@SB2B2B2B2B2=T?;<D<D<D<D<D<D<D@K;4;4;4;4;46V6V6V6V<D<D<D<D<D<D<D@S<D<D<D<D<D;4<D;4";
+        public const string TimesBoldItalic =
+            "6:9M=S<D<DDQCB6V8=8=<D>:6:8=6:6V<D<D<D<D<D<D<D<D<D<D8=8=>:>:>:<DDP@K@K@KB2@K@KB2CB9M<D@K?;F9B2B2?;B2@K=T?;B2@KF9" +
+            "@K?;?;8=6V8=>:<D8=<D<D;4<D;48=<D=T6V6V<D6VCB=T<D<D<D9M9M6V=T;4@K<D;49M8L5D8L>:00<D8N8=<D<DI0<D<D8=I0=T8=GH8N?;8N" +
+            "8N8=8=<D<D8N<DI08=I09M8=B28N9M?;6:9M<D<D<D<D5D<D8=BK6J<D?68=BK8=:0>:7D7D8=>@<D6:8=7D7D<DBNBNBN<D@K@K@K@K@K@KGH@K" +
+            "@K@K@K@K9M9M9M9MB2B2B2B2B2B2B2>:B2B2B2B2B2?;?;<D<D<D<D<D<D<DB2;4;4;4;4;46V6V6V6V<D=T<D<D<D<D<D>:<D=T=T=T=T;4<D;4";
+        public const string Symbol =
+            "6:8=AQ<D=MDQCB:W8=8=<D=M6:=M6:6V<D<D<D<D<D<D<D<D<D<D6V6V=M=M=M;4=MB2@KB2?<?;C3?3B28=?OB2A6F9B2B2C8BE=T>P?;A::WC8" +
+            "@5CS?;8=EG8=@B<D<D?O=M=M<>:W=1:;?389?3=M=M>@=1=M=M=1=M?3:W>@AQA6<=A6<><050<0=M;D;D;D;D;D;D;D;D;D;D;D;D;D;D;D;D;D" +
+            ";D;D;D;D;D;D;D;D;D;D;D;D;D;D;D;D6:?D67=M47AQ<DBQBQBQBQJ2AQ?3HK?3:0=M:;=M=M>@<>;D=M=M=M=MI0?3I0@BDGA6CSHKC8C8DGC8" +
+            "C8AQAQAQAQAQAQAQC8AQCNCNF:DG=M=MAQ?3?3J2HK?3HK?3<>89CNCNCJAQ9H9H9H9H9H9H<><><><>;D896RA6A6A69H=M9H9H9H9H<><><>;D";
+        public const string Dingbats =
+            "6VH>H1H>HDAWCMCNCOA:H0GC=ME?FOG=FOGIH>BSE6C2C1>;@UC3C0BWBR<>=P=A>AA<CJCLCLCNCQCRD@DGCME1DGDQD@DOG3BHB3BMCNCPA?C@" +
+            "C8CPBWAKALA2AEDJD?CMCMAKA7A@A9CJCKAQCOCICOEQC1C2C2BWBWF<F<CLCH:V3B6U:?9P9P@L@LCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCL" +
+            "CLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLB<=H=HFN@KC0C0C@>SA>?JCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCLCL" +
+            "CLCLCLCLCLCLCLCLCLCLCLCLF>DVI@;BBLG4BLFVG7G8G8DREQDLG4G4FUG:G;;GF3DTDTEKEKA@A@ERCLERC0GJC;EIC;F8H7F8DOEQG7H:CLCL";
+
+        public static double[] Decode(string s)
+        {
+            var w = new double[256];
+            for (int i = 0; i + 1 < s.Length; i += 2) w[32 + i / 2] = (s[i] - 48) * 40 + s[i + 1] - 48;
+            return w;
+        }
+    }
+}
