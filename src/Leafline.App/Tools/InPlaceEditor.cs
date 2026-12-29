@@ -131,9 +131,18 @@ namespace Leafline.App.Tools
         public bool PreFilterMessage(ref Message m)
         {
             if (m.Msg != 0x201 && m.Msg != 0xA1 || _done || IsDisposed) return false; // left button down, also on the window frame
-            var c = FromChildHandle(m.HWnd); if (c != null && c.FindForm() == FindForm() && c != _view.Canvas && !Contains(c) && c != this) Finish(true);
+            var c = FromChildHandle(m.HWnd); if (c != null && c.FindForm() == FindForm() && c != _view.Canvas && !Contains(c) && c != this)
+            {
+                Finish(true);
+                // A progress window during the change can swallow the release of the button; the control under the mouse would wait for it for ever.
+                if (!ButtonDown) { var at = new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16))); if (m.Msg == 0xA1) at = c.PointToClient(at); PostMessage(m.HWnd, 0x202, IntPtr.Zero, (IntPtr)((at.Y << 16) | (at.X & 0xFFFF))); }
+            }
             return false;
         }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetKeyState(int key);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);
+        private static bool ButtonDown => GetKeyState(1) < 0;
 
         private void Finish(bool commit)
         {
@@ -146,7 +155,7 @@ namespace Leafline.App.Tools
             var parent = Parent; bool focus = ContainsFocus;
             parent?.Controls.Remove(this);
             if (focus && parent != null && !parent.IsDisposed) parent.Focus();
-            try { if (commit) _commit(text, box, _style); } finally { _closed?.Invoke(); Dispose(); }
+            try { if (commit) _commit(text, box, _style); } finally { _closed?.Invoke(); if (parent != null && !parent.IsDisposed && parent.Capture && !ButtonDown) parent.Capture = false; Dispose(); }
         }
         protected override void Dispose(bool disposing) { if (disposing) { _timer.Dispose(); Application.RemoveMessageFilter(this); if (_active == this) _active = null; } base.Dispose(disposing); }
     }

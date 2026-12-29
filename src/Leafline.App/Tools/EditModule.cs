@@ -76,7 +76,7 @@ namespace Leafline.App.Tools
         }
         public override bool MouseMove(PageHit hit, MouseEventArgs e)
         {
-            if (!Dragging) return false; if (!_moved && Math.Abs(e.X - _down.X) < 4 && Math.Abs(e.Y - _down.Y) < 4) return true; base.MouseMove(hit, e); _moved = true; var b = _obj.Bounds;
+            if (!Dragging) return false; int slip = _obj.IsImage && _handle < 0 ? View.Canvas.LogicalToDeviceUnits(10) : 4; if (!_moved && Math.Abs(e.X - _down.X) < slip && Math.Abs(e.Y - _down.Y) < slip) return true; /* a click on a line of a scan must not move the page */ base.MouseMove(hit, e); _moved = true; var b = _obj.Bounds;
             if (_handle < 0) { _new = b; _new.Offset(Now.X - Start.X, Now.Y - Start.Y); }
             else
             {
@@ -120,7 +120,7 @@ namespace Leafline.App.Tools
             InPlaceEditor.Open(view, page, line.Box, line.Text, style, true, true, (text, r, s) =>
             {
                 text = text.Replace("\n", " "); if (text == line.Text && s.FontName == look.Family && Math.Abs(s.FontSize - look.Size) < .06f && s.TextColor.ToArgb() == look.Ink.ToArgb()) return;
-                _own = true; try { Kit.Try(host, () => { var doc = view.Document; var made = new[] { ScanText.Make(line, look, text, s) }; bool fits = !_scan.TryGetValue(page, out var all) || ScanText.Fit(made[0], line, all); if (!host.RunWithProgress("Changing the picture", (p, ct) => { doc.Content.ReplaceScannedText(page, made); if (ct.IsCancellationRequested) { doc.Undo(); ct.ThrowIfCancellationRequested(); } })) return; if (_scan.TryGetValue(page, out var l)) l.Remove(line); if (!fits) host.SetStatus("The new text is longer than the space before the next text on this line."); }); } finally { _own = false; }
+                _own = true; try { Kit.Try(host, () => { var doc = view.Document; var made = new[] { ScanText.Make(line, look, text, s) }; bool fits = !_scan.TryGetValue(page, out var all) || ScanText.Fit(made[0], line, all); void Work() => doc.Content.ReplaceScannedText(page, made); if (host is MainForm shell) shell.RunToEnd("Changing the picture", Work); else Work(); if (_scan.TryGetValue(page, out var l)) l.Remove(line); if (!fits) host.SetStatus("The new text is longer than the space before the next text on this line."); }); } finally { _own = false; }
                 view.InvalidatePage(page);
             });
         }

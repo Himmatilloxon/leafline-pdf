@@ -158,13 +158,16 @@ namespace Leafline.App
             if (offscreen) { Console.Error.WriteLine(message); Program.Log(message); return; }
             MessageBox.Show(ActiveForm ?? this, message, "Leafline PDF", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-        public bool RunWithProgress(string title, Action<IProgress<double>, CancellationToken> work)
+        public bool RunWithProgress(string title, Action<IProgress<double>, CancellationToken> work) => RunWork(title, work, true);
+        /// <summary>For a short change that has to finish, because stopping it would lose what the user typed.</summary>
+        internal void RunToEnd(string title, Action work) => RunWork(title, (p, ct) => work(), false);
+        private bool RunWork(string title, Action<IProgress<double>, CancellationToken> work, bool canCancel)
         {
             using (var cts = new CancellationTokenSource())
             {
                 double value = -1; var progress = new DirectProgress(v => value = v); var task = Task.Run(() => work(progress, cts.Token));
                 try { task.Wait(120); } catch (AggregateException) { }
-                if (!task.IsCompleted) using (var d = new ProgressDialog(title, task, () => value, cts)) d.ShowDialog(ActiveForm ?? this);
+                if (!task.IsCompleted) using (var d = new ProgressDialog(title, task, () => value, canCancel ? cts : null)) d.ShowDialog(ActiveForm ?? this);
                 try { task.GetAwaiter().GetResult(); return true; } catch (OperationCanceledException) { return false; }
             }
         }
@@ -225,7 +228,7 @@ namespace Leafline.App
         {
             task = work; Text = title; Name = "Progress"; AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = SystemFonts.MessageBoxFont; FormBorderStyle = FormBorderStyle.FixedDialog; ControlBox = false; MinimizeBox = MaximizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(380, 104); Opacity = 0;
             var label = new Label { Text = title + "…", AutoEllipsis = true, Bounds = new Rectangle(16, 14, 348, 20) }; var bar = new ProgressBar { Bounds = new Rectangle(16, 38, 348, 14), Style = ProgressBarStyle.Marquee, AccessibleName = "Progress" }; var cancel = new Button { Text = "Cancel", Bounds = new Rectangle(276, 64, 88, 28), Name = "Cancel" };
-            cancel.Click += (s, e) => { cts.Cancel(); cancel.Enabled = false; label.Text = "Stopping…"; }; CancelButton = cancel; cancel.DialogResult = DialogResult.None; Controls.AddRange(new Control[] { label, bar, cancel });
+            cancel.Click += (s, e) => { cts.Cancel(); cancel.Enabled = false; label.Text = "Stopping…"; }; CancelButton = cancel; cancel.DialogResult = DialogResult.None; cancel.Visible = cancel.Enabled = cts != null; Controls.AddRange(new Control[] { label, bar, cancel });
             int start = Environment.TickCount; timer.Tick += (s, e) =>
             {
                 if (task.IsCompleted) { timer.Stop(); DialogResult = DialogResult.OK; return; } if (Opacity == 0 && unchecked(Environment.TickCount - start) > 250) Opacity = 1;
