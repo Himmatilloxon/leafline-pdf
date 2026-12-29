@@ -118,7 +118,7 @@ namespace Leafline.Core
                 var r = new List<PdfBookmark>();
                 while (first is CosRef cr && seen.Add(cr.Num) && seen.Count < 200000 && Cos.Resolve(cr) is CosDict d)
                 {
-                    var b = new PdfBookmark { Title = Clean(Cos.Text(d, "Title")), Open = Cos.Int(d, "Count") > 0 };
+                    var b = new PdfBookmark { Title = Clean(Cos.Text(d, "Title")), Open = Cos.Int(d, "Count") > 0, Source = _outlineKey + cr.Num };
                     ReadTarget(d, out b.Page, out b.Point, out b.Uri);
                     if (depth < 64) b.Children = Level(d["First"], depth + 1);
                     r.Add(b);
@@ -137,20 +137,24 @@ namespace Leafline.Core
             return sb.ToString().Trim();
         }
 
+        /// <summary>Makes sure that references from another document, or from before a rebase, are not mistaken for ours.</summary>
+        private string _outlineKey = NewOutlineKey();
+        private static string NewOutlineKey() => Guid.NewGuid().ToString("N").Substring(0, 12) + ":";
+
         void IPdfOutline.Set(IReadOnlyList<PdfBookmark> roots)
         {
             Require(PdfPermissions.Modify | PdfPermissions.Assemble, "changing bookmarks");
             Edit("Edit bookmarks", Change(ChangeKind.Outline), () =>
             {
-                // Bookmarks with actions the UI cannot show (remote files, scripts...) keep them, matched by title.
-                var special = new Dictionary<string, Queue<CosDict>>(); var seenOld = new HashSet<int>();
+                // What the UI cannot show (actions on other files, colours, unknown entries) stays. New lists without references are matched by title.
+                var special = new Dictionary<string, Queue<CosDict>>(); var seenOld = new HashSet<int>(); var byRef = new Dictionary<string, CosDict>(); var claimed = new HashSet<CosDict>();
                 void Collect(object f, int depth)
                 {
                     while (f is CosRef cr && depth < 64 && seenOld.Add(cr.Num) && Cos.Resolve(cr) is CosDict d)
                     {
                         var t = Clean(Cos.Text(d, "Title"));
                         if (!special.TryGetValue(t, out var q)) special[t] = q = new Queue<CosDict>();
-                        q.Enqueue(d);
+                        q.Enqueue(d); byRef[_outlineKey + cr.Num] = d;
                         Collect(d["First"], depth + 1); f = d["Next"];
                     }
                 }
@@ -159,20 +163,28 @@ namespace Leafline.Core
                 var cat = Cos.Catalog;
                 if (roots == null || roots.Count == 0) { cat["Outlines"] = null; Cos.Touch(cat); return; }
                 var root = new CosDict().SetName("Type", "Outlines"); var rootRef = Cos.Add(root);
+                void Claim(IReadOnlyList<PdfBookmark> l, int depth) { if (depth < 64) foreach (var b in l) { if (b.Source != null && byRef.TryGetValue(b.Source, out var o)) claimed.Add(o); if (b.Children != null) Claim(b.Children, depth + 1); } }
+                Claim(roots, 0); var used = new HashSet<CosDict>();
                 int Fill(CosDict parent, CosRef parentRef, IReadOnlyList<PdfBookmark> items, int depth)
                 {
                     if (depth > 60) throw new PdfException("Bookmarks are nested too deeply.");
                     int visible = 0; CosDict prev = null; CosRef prevRef = null;
                     foreach (var b in items)
                     {
-                        var d = new CosDict().SetText("Title", b.Title ?? ""); var r = Cos.Add(d);
-                        d["Parent"] = parentRef;
-                        special.TryGetValue(Clean(b.Title), out var q);
-                        var old = q != null && q.Count > 0 ? q.Dequeue() : null;
-                        if (old != null) { d["C"] = Cos.Resolve(old["C"]); d["F"] = Cos.Resolve(old["F"]); }
-                        if (b.Page >= 0) d["Dest"] = MakeDestination(b.Page, b.Point);
+                        CosDict old = null; if (b.Source != null && byRef.TryGetValue(b.Source, out old) && !used.Add(old)) old = null;
+                        if (old == null && special.TryGetValue(Clean(b.Title), out var q)) while (q.Count > 0 && old == null) { old = q.Dequeue(); if (claimed.Contains(old) || !used.Add(old)) old = null; }
+                        var d = new CosDict(); bool same = false;
+                        if (old != null)
+                        {
+                            d.With(old); foreach (var k in new[] { "First", "Last", "Next", "Prev", "Count", "Dest", "A" }) d[k] = null;
+                            ReadTarget(old, out int op, out var ot, out var ou); bool Near(PointF? x, PointF? y) => x == null || y == null ? x == null && y == null : Math.Abs(x.Value.X - y.Value.X) < .1f && Math.Abs(x.Value.Y - y.Value.Y) < .1f;
+                            same = op == b.Page && (ou ?? "") == (b.Uri ?? "") && Near(ot, b.Point);
+                        }
+                        if (old == null || Clean(Cos.Text(old, "Title")) != b.Title) d.SetText("Title", b.Title ?? "");
+                        var r = Cos.Add(d); d["Parent"] = parentRef;
+                        if (same) { d["A"] = old["A"]; d["Dest"] = old["Dest"]; }
+                        else if (b.Page >= 0) d["Dest"] = MakeDestination(b.Page, b.Point);
                         else if (!string.IsNullOrEmpty(b.Uri)) d["A"] = UriAction(b.Uri);
-                        else if (old != null) { d["A"] = old["A"]; d["Dest"] = old["Dest"]; }
                         if (prev == null) parent["First"] = r; else { prev["Next"] = r; d["Prev"] = prevRef; }
                         prev = d; prevRef = r; visible++;
                         if (b.Children != null && b.Children.Count > 0)

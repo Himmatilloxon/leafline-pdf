@@ -24,7 +24,7 @@ namespace Leafline.Core
                 int n = AllPages().Count;
                 if (o.FlattenForms) FlattenForm();
                 if (o.FlattenAnnotations) for (int i = 0; i < n; i++) { ct.ThrowIfCancellationRequested(); FlattenPage(i, IsComment); }
-                if (o.Sanitize) Sanitize(ct);
+                if (o.Sanitize) Sanitize(o, ct);
                 if (o.ReduceSize) Shrink(o, progress, ct);
                 if (!Cos.HasPending) return null;
                 var rev = Cos.Commit(); Invalidate(); return rev;
@@ -39,7 +39,23 @@ namespace Leafline.Core
 
         // ------------------------------------------------------------ hidden information
 
-        private sealed class LayerStripper : ContentRewriter { public LayerStripper(PdfDocument d, Func<object, bool> hidden) : base(d) { HiddenLayer = hidden; } }
+        /// <summary>Removes hidden layers, invisible text and replacement texts from page content.</summary>
+        private sealed class LayerStripper : ContentRewriter
+        {
+            private readonly bool _text, _alt;
+            public LayerStripper(PdfDocument d, Func<object, bool> hidden, bool text, bool alt) : base(d) { HiddenLayer = hidden; _text = text; _alt = alt; VisitMasks = true; }
+            // Mode 3 paints nothing; mode 7 only clips. Clipping text must stay, or what it clips would be shown in full.
+            protected override List<ContentOp> OnText(TextOp t, Level l) { if (!_text || t.S.Tr != 3 || t.Items.All(i => !i.IsGlyph)) return null; var r = t.Prefix(); r.Add(t.Without(i => true)); return r; }
+            private static ContentOp Plain(ContentOp op, CosDict d)
+            {
+                var keys = new[] { "ActualText", "Alt", "E" }; if (d == null || !keys.Any(d.Has)) return null; var c = new CosDict().With(d); foreach (var k in keys) c[k] = null;
+                foreach (var k in c.Items.Keys.ToList()) if (c[k] is CosRef) c[k] = null;        // no references inside content
+                return new ContentOp(op.Name, op.Args[0], c);
+            }
+            protected override ContentOp OnPoint(ContentOp op, CosDict props) => _alt ? Plain(op, props) : null;
+            protected override ContentOp OnMarkedEnd(ContentOp begin, Level l) => _alt ? Plain(begin, Props(l, begin)) : null;
+            protected override bool EveryMark => _alt;
+        }
 
         private Func<object, bool> HiddenLayers()
         {
@@ -54,20 +70,21 @@ namespace Leafline.Core
             };
         }
 
-        private void Sanitize(CancellationToken ct)
+        private void Sanitize(PdfSaveOptions opt, CancellationToken ct)
         {
             var cat = Cos.Catalog; var hidden = HiddenLayers(); int n = AllPages().Count;
             for (int i = 0; i < n; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                if (hidden != null && new LayerStripper(this, hidden).RunPage(i)) StripStructureText(new HashSet<int> { PageNum(i) });
+                if (hidden != null || !opt.KeepHiddenText || !opt.KeepAltText) { bool changed = new LayerStripper(this, hidden, !opt.KeepHiddenText, !opt.KeepAltText).RunPage(i); if (changed && opt.KeepAltText && hidden != null) StripStructureText(new HashSet<int> { PageNum(i) }); }
                 var page = NeedPage(i); var arr = Cos.Array(page, "Annots");
                 if (arr != null)
                 {
                     arr = OwnAnnots(page); var gone = new HashSet<int>();
                     foreach (var a in AnnotDicts(i))
                     {
-                        var k = KindOf(a.Value); if ((k == AnnotationKind.Link || k == AnnotationKind.Widget) && !(hidden != null && a.Value.Has("OC") && hidden(a.Value["OC"]))) continue;
+                        var k = KindOf(a.Value); if (k == AnnotationKind.Link) { foreach (var x in new[] { "Contents", "T", "RC", "NM", "M", "Subj", "AF" }) a.Value[x] = null; if (a.Value.Owner > 0) Cos.Touch(a.Value); }
+                        if ((k == AnnotationKind.Link || k == AnnotationKind.Widget) && !(hidden != null && a.Value.Has("OC") && hidden(a.Value["OC"]))) continue;
                         if (k == AnnotationKind.Widget) RemoveFields(new List<CosDict> { a.Value }, false);
                         if (a.Key > 0) { gone.Add(a.Key); Cos.Replace(a.Key, new CosDict()); }
                     }
@@ -75,6 +92,7 @@ namespace Leafline.Core
                 }
                 foreach (var k in new[] { "Thumb", "Metadata", "PieceInfo", "AA", "AF", "LastModified" }) page[k] = null; Cos.Touch(page);
             }
+            HiddenFields(opt); if (!opt.KeepBookmarks) { cat["Outlines"] = null; if (Cos.Name(cat, "PageMode") == "UseOutlines") cat["PageMode"] = null; }
             foreach (var k in new[] { "Metadata", "PieceInfo", "AA", "AF", "OCProperties", "Collection", "SpiderInfo", "Threads", "LastModified" }) cat[k] = null;
             if (Unsafe(Cos.Get(cat, "OpenAction"))) cat["OpenAction"] = null;
             if (Cos.Dict(cat, "Names") is CosDict names) { foreach (var k in new[] { "JavaScript", "EmbeddedFiles", "AlternatePresentations", "Renditions", "Templates", "Pages" }) names[k] = null; if (names.Owner > 0) Cos.Touch(names); }
@@ -94,13 +112,34 @@ namespace Leafline.Core
                     if (o is CosRef rr) { queue.Enqueue(rr); continue; }
                     if (o is CosArray a) { foreach (var y in a.Items) if (y is CosRef || y is CosContainer) stack.Push(y); continue; }
                     var d = o as CosDict ?? (o as CosStream)?.Dict; if (d == null) continue; bool dirty = false;
-                    foreach (var k in new[] { "Metadata", "PieceInfo", "AA", "JS", "LastModified" }) if (d.Has(k)) { d[k] = null; dirty = true; }
+                    if (!opt.KeepAltText && (Cos.Name(d, "Type") == "StructElem" || d.Has("S") && d.Has("P") && d.Has("K"))) foreach (var k in new[] { "ActualText", "Alt", "E", "T" }) if (d.Has(k)) { d[k] = null; dirty = true; }
+                    foreach (var k in new[] { "Metadata", "PieceInfo", "AA", "AF", "JS", "LastModified" }) if (d.Has(k)) { d[k] = null; dirty = true; }
                     foreach (var k in new[] { "A", "Next" }) if (d.Has(k) && Unsafe(Cos.Get(d, k))) { d[k] = null; dirty = true; }
                     if (d.Has("OC")) { d["OC"] = null; dirty = true; }
                     if (dirty) Cos.Touch((CosContainer)(o is CosStream ? o : d));
                     foreach (var y in d.Items.Values) if (y is CosRef || y is CosContainer) stack.Push(y);
                 }
             }
+        }
+        /// <summary>Fields that no page shows lose their contents; tooltips go with the accessibility texts.</summary>
+        private void HiddenFields(PdfSaveOptions opt)
+        {
+            if (AcroForm == null) return; var seen = new HashSet<CosDict>();
+            void Walk(object o, int depth)
+            {
+                if (depth > 40 || !(Cos.Resolve(o) is CosDict f) || !seen.Add(f)) return;
+                var kids = Cos.Array(f, "Kids"); var widgets = WidgetsOf(f).Where(w => Cos.Name(w, "Subtype") == "Widget").ToList();
+                bool shown = widgets.Any(w => (Cos.Int(w, "F") & (2 | 32)) == 0 && Box.From(Cos.Nums(w, "Rect")) is Box b && b.W > 0 && b.H > 0);     // Hidden and NoView
+                if (!opt.KeepAltText && f.Has("TU")) { f["TU"] = null; Cos.Touch(f); }
+                f["TM"] = null;
+                if (!shown && (kids == null || widgets.Count > 0) && Cos.Name(f, "FT") != "Sig")
+                {
+                    foreach (var k in new[] { "V", "DV", "RV", "Opt", "I" }) f[k] = null; Cos.Touch(f);
+                    foreach (var w in widgets) { foreach (var k in new[] { "AP", "MK", "V", "DV" }) w[k] = null; if (w.Owner > 0) Cos.Touch(w); }
+                }
+                if (kids != null) foreach (var k in kids.Items) Walk(k, depth + 1);
+            }
+            foreach (var f in Cos.Array(AcroForm, "Fields")?.Items.ToList() ?? new List<object>()) Walk(f, 0);
         }
         private bool Unsafe(object action)
         {

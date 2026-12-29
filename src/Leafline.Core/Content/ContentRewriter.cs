@@ -116,6 +116,8 @@ namespace Leafline.Core
         /// <summary>Marked content begins or ends; props may be null.</summary>
         protected virtual void OnMarkedOpen(ContentOp op, CosDict props) { }
         protected virtual void OnMarkedClose() { }
+        /// <summary>Asks OnMarkedEnd about all marked content, not only where something was removed.</summary>
+        protected virtual bool EveryMark => false;
         /// <summary>A marked point; may return a replacement.</summary>
         protected virtual ContentOp OnPoint(ContentOp op, CosDict props) => null;
         /// <summary>Returns a changed copy of a pattern whose Touched flag was set.</summary>
@@ -202,7 +204,7 @@ namespace Leafline.Core
                 var top = marks.Pop(); if (top.Value) { hidden--; return; }
                 OnMarkedClose(); if (l.Marks.Count == 0) return;
                 var mk = l.Marks[l.Marks.Count - 1]; l.Marks.RemoveAt(l.Marks.Count - 1);
-                if (mk.Value && OnMarkedEnd(mk.Key, l) is ContentOp nb) { o[top.Key] = nb; l.Changed = true; }
+                if ((mk.Value || EveryMark) && OnMarkedEnd(mk.Key, l) is ContentOp nb) { o[top.Key] = nb; l.Changed = true; }
             }
             void Emit(ContentOp op, List<ContentOp> repl) { if (repl == null) { o.Add(op); return; } o.AddRange(repl); l.Changed = true; }
             foreach (var op in ContentParser.Parse(content))
