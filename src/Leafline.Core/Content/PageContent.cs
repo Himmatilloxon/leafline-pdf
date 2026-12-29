@@ -129,11 +129,44 @@ namespace Leafline.Core
             // Photographs are far smaller as JPEG; drawings and signatures stay lossless.
             if (!transparent && (jpegQuality > 0 || s.Raw.Length > 400000))
             {
-                var j = EncodeJpeg(bmp, jpegQuality > 0 ? jpegQuality : 92, out bool jgray);
+                var j = ToGrayAwareJpeg(bmp, jpegQuality > 0 ? jpegQuality : 92, out bool jgray);
                 if (j.Length < s.Raw.Length * (jpegQuality > 0 ? 1.0 : .5)) s = new CosStream(Dict(jgray ? "DeviceGray" : "DeviceRGB").SetName("Filter", "DCTDecode")) { Raw = j };
             }
             if (transparent) s.Dict["SMask"] = Cos.Add(CosStream.Flate(Dict("DeviceGray"), alpha));
             return Cos.Add(s);
+        }
+
+        /// <summary>JPEG with the number of components its content needs.</summary>
+        internal static byte[] ToGrayAwareJpeg(Bitmap b, int quality, out bool gray)
+        {
+            gray = true; int w = b.Width, h = b.Height; var data = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb); byte[] g8 = new byte[(w + 3 & ~3) * h];
+            try
+            {
+                var row = new byte[w * 4];
+                for (int y = 0; y < h && gray; y++)
+                {
+                    Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, row.Length);
+                    for (int x = 0; x < w; x++) { byte v = row[x * 4 + 1]; if (Math.Abs(row[x * 4] - v) > 2 || Math.Abs(row[x * 4 + 2] - v) > 2) { gray = false; break; } g8[y * (w + 3 & ~3) + x] = v; }
+                }
+            }
+            finally { b.UnlockBits(data); }
+            if (!gray) return EncodeJpeg(b, quality, out _);
+            // GDI+ writes one component for 8-bit images with a grey palette.
+            using (var i = new Bitmap(w, h, PixelFormat.Format8bppIndexed))
+            {
+                var pal = i.Palette; for (int k = 0; k < 256; k++) pal.Entries[k] = Color.FromArgb(k, k, k); i.Palette = pal;
+                var d = i.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format8bppIndexed); int st = w + 3 & ~3; for (int y = 0; y < h; y++) Marshal.Copy(g8, y * st, d.Scan0 + y * d.Stride, w); i.UnlockBits(d);
+                using (var ms = new MemoryStream()) using (var p = new EncoderParameters(1))
+                {
+                    p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality); i.Save(ms, ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid), p);
+                    var o = ms.ToArray(); gray = Components(o) == 1; return o;
+                }
+            }
+        }
+        private static int Components(byte[] b)
+        {
+            for (int i = 2; i + 9 < b.Length && b[i] == 0xFF;) { int m = b[i + 1]; if (m >= 0xC0 && m <= 0xC2) return b[i + 9]; i += 2 + (b[i + 2] << 8 | b[i + 3]); }
+            return 3;
         }
 
         internal static byte[] EncodeJpeg(Bitmap bmp, int quality, out bool gray)

@@ -17,7 +17,7 @@ namespace Leafline.Core
         private sealed class PageItem
         {
             public int First; public readonly List<int> Members = new List<int>(); public bool IsImage; public Box Bounds = Box.Empty; public StringBuilder Text = new StringBuilder(); public bool Unknown;
-            public TextOp Op; public int Level; public CosStream Image; public int ImageNum; public Mx End;
+            public TextOp Op; public int Level; public CosStream Image; public int ImageNum; public Mx End, Placed;
         }
 
         private sealed class Collector : ContentRewriter
@@ -26,7 +26,7 @@ namespace Leafline.Core
             public Collector(PdfDocument d) : base(d) { }
             protected override List<ContentOp> OnImage(ImageOp i, Level l)
             {
-                var p = new PageItem { First = i.Seq, IsImage = true, Bounds = i.S.Ctm.Apply(new Box(0, 0, 1, 1)), Image = i.Image, ImageNum = i.Num, Level = l.Id }; p.Members.Add(i.Seq); Items.Add(p);
+                var p = new PageItem { First = i.Seq, IsImage = true, Bounds = i.S.Ctm.Apply(new Box(0, 0, 1, 1)), Image = i.Image, ImageNum = i.Num, Placed = i.S.Ctm, Level = l.Id }; p.Members.Add(i.Seq); Items.Add(p);
                 return null;
             }
             protected override List<ContentOp> OnText(TextOp t, Level l)
@@ -183,6 +183,9 @@ namespace Leafline.Core
                 e.Done = fonts.Finish;
             });
         }
+
+        /// <summary>Font, size and colour of the text pieces of a page.</summary>
+        internal List<PageObjectInfo> Styles(int page) => Read(() => PageItems(page).Where(p => !p.IsImage).Select(p => { p.Unknown = false; return Describe(page, p); }).ToList());
 
         IReadOnlyList<Bitmap> IPdfContent.ExtractImages(int page)
         {
