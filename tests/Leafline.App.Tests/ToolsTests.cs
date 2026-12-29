@@ -73,6 +73,13 @@ namespace Leafline.App.Tests
         });
 
         [Fact]
+        public void ARepairedFileIsAnnouncedAndNotOverwritten() => Window.Run("damaged_truncated.pdf", w =>
+        {
+            var doc = w.Form.Tab.Document; Assert.True(doc.WasRepaired); Assert.False(w.Form.Tab.RepairSaved);
+            Assert.EndsWith("damaged_truncated_repaired.pdf", MainForm.SuggestedPath(w.Form.Tab, doc.FilePath, true)); Assert.Equal(Path.GetDirectoryName(doc.FilePath), Path.GetDirectoryName(MainForm.SuggestedPath(w.Form.Tab, doc.FilePath, true)));
+        });
+
+        [Fact]
         public void RecognisingAgainReplacesTheTextLayer()
         {
             using (var d = PdfEngine.CreateBlank(new SizeF(595, 842)))

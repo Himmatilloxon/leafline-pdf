@@ -79,10 +79,10 @@ namespace Leafline.App
             {
                 try
                 {
-                    bool signed = doc.HasSignatures, form = doc.Forms.HasForm, xfa = form && doc.Forms.HasXfa, locked = doc.IsEncrypted && !doc.IsOwnerUnlocked && doc.Permissions != PdfPermissions.All, files = doc.Attachments.Get().Count > 0;
+                    bool repaired = doc.WasRepaired, signed = doc.HasSignatures, form = doc.Forms.HasForm, xfa = form && doc.Forms.HasXfa, locked = doc.IsEncrypted && !doc.IsOwnerUnlocked && doc.Permissions != PdfPermissions.All, files = doc.Attachments.Get().Count > 0;
                     t.Post(() =>
                     {
-                        if (signed) t.ShowBanner("This document has a digital signature.", "Show signatures", () => t.Nav.Show("signatures")); else if (xfa) t.ShowBanner("This form uses a format (XFA) that is only partly supported."); else if (locked) t.ShowBanner("Some actions are restricted by the author of this document.", "Details", () => Run("file.properties"));
+                        if (repaired) t.ShowBanner("This file is damaged and was repaired for viewing. Something may be missing. Saving asks for a new name, so the original stays as it is.", "Save as…", () => { if (t == Tab) SaveTab(t, true); }); else if (signed) t.ShowBanner("This document has a digital signature.", "Show signatures", () => t.Nav.Show("signatures")); else if (xfa) t.ShowBanner("This form uses a format (XFA) that is only partly supported."); else if (locked) t.ShowBanner("Some actions are restricted by the author of this document.", "Details", () => Run("file.properties"));
                         else if (form && (doc.Permissions & PdfPermissions.FillForms) != 0) t.ShowBanner("This document contains a form. Click a field to fill it in.");
                         if (files && t.Nav.Open == "" && !readMode && !fullScreen && Preferences.Flag("openAttachments", true)) t.Nav.Show("attachments"); RefreshCommands();
                     });
@@ -95,14 +95,20 @@ namespace Leafline.App
         internal bool SaveTab(DocumentTab t, bool ask)
         {
             t.View.CommitEditor(); var doc = t.Document; string path = doc.FilePath; int seen = t.MarksAccepted; if (!Tools.RedactOps.ConfirmMarks(this, doc, "Saving", ref seen) || doc.IsModified && !ConfirmSignatureChange(t)) return false; t.MarksAccepted = seen;
-            if (ask || path == null || IsTemporary(path) || IsReadOnly(path)) { path = AskSavePath(t, path == null || IsTemporary(path) ? t.FileName : path, "Save as"); if (path == null) return false; }
+            bool repaired = doc.WasRepaired && !t.RepairSaved && path != null; // the repair may have lost something: never replace the damaged original without asking
+            if (ask || path == null || repaired || IsTemporary(path) || IsReadOnly(path)) { path = AskSavePath(t, SuggestedPath(t, path, repaired), repaired ? "Save the repaired document as" : "Save as"); if (path == null) return false; }
             if (!ask && !File.Exists(path) && !Directory.Exists(Path.GetDirectoryName(path))) { ShowError("The folder no longer exists. Choose another place."); return SaveTab(t, true); }
             try
             {
                 if (!RunWithProgress("Saving " + Path.GetFileName(path), (p, ct) => doc.Save(path))) return false;
-                t.TouchFile(); DropRecovery(t); Preferences.AddRecent(path); UpdateTitle(); RefreshCommands(); SetStatus("Saved " + path); return true;
+                t.RepairSaved = true; t.TouchFile(); DropRecovery(t); Preferences.AddRecent(path); UpdateTitle(); RefreshCommands(); SetStatus("Saved " + path); return true;
             }
             catch (Exception e) { ShowError("The file was not saved. Your changes are still open and the file on disk is untouched.\n\n" + e.Message); return false; }
+        }
+        internal static string SuggestedPath(DocumentTab t, string path, bool repaired)
+        {
+            var p = path == null || IsTemporary(path) ? t.FileName : path; if (!repaired) return p;
+            var name = Path.GetFileNameWithoutExtension(p) + "_repaired.pdf"; return Path.IsPathRooted(p) ? Path.Combine(Path.GetDirectoryName(p), name) : name;
         }
         static bool IsReadOnly(string p) { try { return File.Exists(p) && (File.GetAttributes(p) & FileAttributes.ReadOnly) != 0; } catch { return false; } }
         static bool IsTemporary(string p) => p.StartsWith(Path.Combine(Path.GetTempPath(), "LeaflinePDF"), StringComparison.OrdinalIgnoreCase) || p.StartsWith(RecoveryFolder, StringComparison.OrdinalIgnoreCase);

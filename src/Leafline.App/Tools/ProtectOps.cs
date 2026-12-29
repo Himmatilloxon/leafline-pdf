@@ -83,22 +83,28 @@ namespace Leafline.App.Tools
 
         public static void Sanitize(IAppHost h)
         {
-            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Saving a clean copy") || !Kit.ConfirmRewrite(h, "Removing hidden information")) return; int att = doc.Attachments.Get().Count, layers = doc.GetLayers().Count(l => !l.Visible), com = 0; var m = doc.GetMetadata(); var found = new List<string>();
+            var doc = h.Document; if (!RedactOps.ConfirmMarks(h, doc, "Saving a clean copy") || !Kit.ConfirmRewrite(h, "Removing hidden information")) return; int att = doc.Attachments.Get().Count, layers = doc.GetLayers().Count(l => !l.Visible), com = 0; var m = doc.GetMetadata();
             if (!h.RunWithProgress("Looking for hidden information", (p, ct) =>
             {
                 for (int i = 0; i < doc.PageCount; i++) { ct.ThrowIfCancellationRequested(); com += doc.Annotations.GetPage(i).Count(a => a.Kind != AnnotationKind.Link); p.Report(i / (double)doc.PageCount); }
             })) return;
-            if (m != null && new[] { m.Title, m.Author, m.Subject, m.Keywords, m.Creator }.Any(x => !string.IsNullOrEmpty(x))) found.Add("document properties (title, author, …)");
-            if (att > 0) found.Add(att + (att == 1 ? " attachment" : " attachments")); if (layers > 0) found.Add(layers + (layers == 1 ? " hidden layer" : " hidden layers")); if (com > 0) found.Add(com + (com == 1 ? " comment" : " comments"));
+            int Count(IEnumerable<PdfBookmark> l) => l.Sum(b => 1 + Count(b.Children)); int marks = Count(doc.Outline.Get()); string N(int n) => n == 0 ? " – none found" : " – " + n + " found";
+            bool props = m != null && new[] { m.Title, m.Author, m.Subject, m.Keywords, m.Creator }.Any(x => !string.IsNullOrEmpty(x)); var o = new PdfSaveOptions { Sanitize = true };
             using (var d = new FormDialog(h, "Remove hidden information", "Save clean copy…"))
             {
-                d.Note(found.Count == 0 ? "Nothing obvious was found. Scripts and technical data may still be removed." : "Found: " + string.Join(", ", found) + ".");
-                d.Note("The clean copy has no document properties, attachments, scripts, comments or hidden layers. Text hidden behind pictures or outside a cropped area is not removed; use redaction for that. The open document does not change.");
-                if (!d.Run()) return;
+                d.Note("Always removed from the clean copy:\n" + string.Join("\n", new[]
+                {
+                    "Document properties: title, author, dates, program names" + (props ? " – found" : ""), "Attachments" + N(att), "Comments, drawings, stamps and marks" + N(com), "Hidden layers with their content" + N(layers),
+                    "Scripts and automatic actions", "Contents of form fields that no page shows", "Page thumbnails and private data of other programs"
+                }.Select(x => "   •  " + x)));
+                d.Note("Choose what else to remove:"); var bm = d.Tick("Bookmarks" + N(marks), true); var ht = d.Tick("Hidden text", true); var alt = d.Tick("Alternative text and tooltips for screen readers", true);
+                d.Note("Hidden text includes the text layer of scanned pages (text recognition). Without it, scans can no longer be searched or copied. Clear this box to keep it.");
+                d.Note("Links and visible form fields stay. Text behind pictures or outside a cropped area is not removed; use redaction for that. The open document does not change.");
+                if (!d.Run()) return; o.KeepBookmarks = !bm.Checked; o.KeepHiddenText = !ht.Checked; o.KeepAltText = !alt.Checked;
             }
             var path = Kit.AskSave(h, "Save clean copy", Kit.PdfFilter, Kit.BaseName(doc) + "_clean.pdf"); if (path == null) return;
             Kit.RequireOtherFile(path, doc);
-            if (h.RunWithProgress("Removing hidden information", (p, ct) => doc.SaveCopy(path, new PdfSaveOptions { Sanitize = true }, p, ct))) h.OpenFile(path);
+            if (h.RunWithProgress("Removing hidden information", (p, ct) => doc.SaveCopy(path, o, p, ct))) h.OpenFile(path);
         }
     }
 
@@ -219,7 +225,7 @@ namespace Leafline.App.Tools
             var path = Kit.AskSave(h, "Save redacted document", Kit.PdfFilter, Kit.BaseName(doc) + "_redacted.pdf"); if (path == null) return;
             Kit.RequireOtherFile(path, doc);
             Searched.TryGetValue(doc, out var words); IReadOnlyList<SearchHit> left = null; int[] pictures = null;
-            bool done = h.RunWithProgress("Applying redactions", (p, ct) => { doc.Annotations.ApplyRedactions(); pictures = Pictures(doc); doc.Save(path); if (words != null) left = Remaining(doc, words, ct); });
+            bool done = h.RunWithProgress("Applying redactions", (p, ct) => { doc.Annotations.ApplyRedactions(); pictures = doc.Annotations.LastRasterizedPages; doc.Save(path); if (words != null) left = doc.Annotations.FindRemaining(words); });
             h.RefreshCommands(); if (!done) return; Searched.Remove(doc);
             var pic = pictures == null || pictures.Length == 0 ? "" : "\n\nTo remove the content safely, " + PagesText(pictures) + (pictures.Length == 1 ? " was turned into a picture. Its text" : " were turned into pictures. Their text") + " can no longer be selected or searched.";
             if (left == null || left.Count == 0)
@@ -230,17 +236,12 @@ namespace Leafline.App.Tools
             }
             var onPages = left.Where(x => x.Rects != null && x.Rects.Length > 0).ToList(); int other = left.Count - onPages.Count; Remember(doc, words);
             var msg = "The marked content was removed and the file was saved as " + Path.GetFileName(path) + ", but words you searched for are STILL IN IT. Do not share it yet.\n\n" +
-                (onPages.Count == 0 ? "" : onPages.Count + (onPages.Count == 1 ? " place on " : " places on ") + PagesText(onPages.Select(x => x.Page)) + ".\n") + (other == 0 ? "" : other + (other == 1 ? " place" : " places") + " outside the page text, such as bookmarks, properties, form fields or comments.\n") + pic;
+                (onPages.Count == 0 ? "" : onPages.Count + (onPages.Count == 1 ? " place on " : " places on ") + PagesText(onPages.Select(x => x.Page)) + ".\n") + (other == 0 ? "" : other + (other == 1 ? " place" : " places") + " that cannot be marked on a page:\n" + string.Join("\n", left.Where(x => !onPages.Contains(x)).Select(x => "   • " + (x.Page >= 0 ? "page " + (x.Page + 1) + ", " : "") + CommentsPane.OneLine(x.Context, 70)).Distinct().Take(6)) + (other > 6 ? "\n   • …" : "") + "\n") + pic;
             h.SetStatus("Searched words are still in the file.");
             if (onPages.Count == 0) { Kit.Info(h, "Words still in the file", msg + "\nUse Tools > Protect > Remove Hidden Information on this file."); return; }
             if (!Kit.Confirm(h, "Words still in the file", msg + "\nMark these places now?")) return;
             using (doc.BeginEdit("Mark remaining words")) foreach (var x in onPages) doc.Annotations.Add(Mark(h, x.Page, x.Rects));
             h.View.GoTo(onPages[0].Page); Marked(h, onPages.Count, onPages.Select(x => x.Page));
-        }
-        private static int[] Pictures(IPdfDocument doc) => null;
-        private static IReadOnlyList<SearchHit> Remaining(IPdfDocument doc, IEnumerable<string> words, CancellationToken ct)
-        {
-            return words.SelectMany(w => doc.Text.Search(w, new SearchOptions(), 0, ct)).ToList();
         }
     }
 }
