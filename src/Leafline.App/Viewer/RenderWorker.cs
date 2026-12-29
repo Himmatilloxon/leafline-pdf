@@ -30,12 +30,12 @@ namespace Leafline.App
             {
                 if (jobs == null || jobs.Count == 0) queues.Remove(owner);
                 else queues[owner] = jobs;
-                if (current != null)
+                if (current != null && !currentCts.IsCancellationRequested) // a cancelled run delivers nothing, so what is wanted stays queued
                 {
                     if (currentOwner == owner)
                     {
                         int i = jobs?.FindIndex(j => j.Key.Equals(current.Key)) ?? -1;
-                        if (i < 0) currentCts.Cancel(); else jobs.RemoveAt(i); // still wanted and already running
+                        if (i < 0) currentCts.Cancel(); else { jobs.RemoveAt(i); if (jobs.Count == 0) queues.Remove(owner); } // still wanted and already running
                     }
                     else if (jobs != null && current.Priority >= 20)
                         foreach (var j in jobs) if (j.Priority == 0)
