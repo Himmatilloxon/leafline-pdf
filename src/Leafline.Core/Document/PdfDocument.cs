@@ -78,9 +78,11 @@ namespace Leafline.Core
             }
             _protection = Cos.Crypt;
             _fileId = CosWriter.FileId(Cos);
-            // The page count is a claim made by the file. Check it when it cannot be true.
-            if (_pageCount <= 0 || _pageCount > Cos.ObjectCount)
+            WasRepaired = repaired;
+            // The page count is a claim made by the file. Check it when it cannot be true, or when objects may be missing.
+            if (_pageCount <= 0 || _pageCount > Cos.ObjectCount || repaired && Cos.WalkPages(out _).Count != _pageCount)
             {
+                WasRepaired = true;
                 var pages = Cos.WalkPages(out _);
                 if (pages.Count == 0 && !repaired) { Repair(); pages = Cos.WalkPages(out _); }
                 if (pages.Count == 0) throw new PdfOpenException(PdfOpenError.Corrupt, "This document has no readable pages.");
@@ -244,7 +246,7 @@ namespace Leafline.Core
         {
             _version++;
             _pageNums.Clear(); _pageWalk = null;
-            _geometry.Clear(); _labels = null; _annotCache.Clear(); _names = null;
+            _geometry.Clear(); _replaced.Clear(); _labels = null; _annotCache.Clear(); _names = null;
             lock (_sizes) _sizes.Clear();
             lock (_textCache) _textCache.Clear();
             _stale = true;
@@ -292,6 +294,7 @@ namespace Leafline.Core
 
         // ------------------------------------------------------------ protection
 
+        public bool WasRepaired { get; private set; }
         public bool IsEncrypted => _protection != null;
         public bool IsOwnerUnlocked => _protection == null || _protection.OwnerAuthenticated;
         public PdfPermissions Permissions => IsOwnerUnlocked ? PdfPermissions.All : CosCrypt.ToPermissions(_protection.P, _protection.R);

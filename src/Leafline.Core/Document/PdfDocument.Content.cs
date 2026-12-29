@@ -308,9 +308,10 @@ namespace Leafline.Core
         void IPdfContent.AddHeaderFooter(int[] pages, HeaderFooterOptions o)
         {
             if (o == null) throw new ArgumentNullException(nameof(o));
-            Require(PdfPermissions.Modify, "adding headers and footers"); pages = CheckPages(pages);
+            Require(PdfPermissions.Modify, "adding headers and footers"); pages = CheckPages(pages, o.PageNumbers == null);
             var parts = new[] { o.HeaderLeft, o.HeaderCenter, o.HeaderRight, o.FooterLeft, o.FooterCenter, o.FooterRight };
             if (parts.All(string.IsNullOrWhiteSpace)) throw new PdfException("Enter the text of the header or footer.");
+            if (o.PageNumbers != null && o.PageNumbers.Length != pages.Length) throw new PdfException("There must be one page number for each page (" + pages.Length + ").");
             float size = o.FontSize > 0 ? Math.Min(o.FontSize, 500) : 10;
             var title = parts.Any(x => x != null && x.Contains("{title}")) ? GetMetadata().Title ?? "" : "";
             Edit("Add header and footer", Change(ChangeKind.Page, pages), () =>
@@ -326,7 +327,7 @@ namespace Leafline.Core
                         {
                             switch (x.Groups[1].Value)
                             {
-                                case "page": return (o.StartNumber + k).ToString(); case "pages": return (o.StartNumber + pages.Length - 1).ToString(); case "date": return date; case "title": return title;
+                                case "page": return (o.PageNumbers?[k] ?? o.StartNumber + k).ToString(); case "pages": return (o.PageTotal > 0 ? o.PageTotal : o.StartNumber + pages.Length - 1).ToString(); case "date": return date; case "title": return title;
                                 case "file": return FilePath == null ? "" : Path.GetFileName(FilePath);
                                 default: return o.BatesPrefix + (o.BatesStart + k).ToString("D" + Math.Max(1, Math.Min(20, o.BatesDigits))) + o.BatesSuffix;
                             }

@@ -66,7 +66,7 @@ namespace Leafline.Core
                 any = !b.IsEmpty && Hits(b.Inflate(Math.Abs(t.S.Size) * t.Matrix.MaxScale));
             }
             if (!any) return null;
-            if (t.S.FillPattern != null) CheckPattern(t.S.FillPattern, l);
+            Touch(t.S.FillTile); Touch(t.S.StrokeTile);
             bool all = !(t.S.Font?.Exact ?? false);
             if (t.Seq != _lastSeq + 1 && _text.Length > 0) _text.Append('\n'); _lastSeq = t.Seq;
             var keep = new bool[hit.Length];
@@ -91,12 +91,44 @@ namespace Leafline.Core
             return new ContentOp("BDC", begin.Args[0], c);
         }
 
-        /// <summary>A tiled pattern can hold text or pictures of its own.</summary>
-        private void CheckPattern(string name, Level l)
+        protected override ContentOp OnPoint(ContentOp op, CosDict d)
         {
-            var p = Cos.Resolve(Cos.Dict(l.Res, "Pattern")?[name]) as CosStream; if (p == null) return;
-            try { foreach (var op in ContentParser.Parse(Cos.Decode(p))) if (op.Name == "Do" || op.Name == "BI" || op.Name == "Tj" || op.Name == "TJ" || op.Name == "'" || op.Name == "\"") { Unsure = true; return; } }
-            catch (CosDamagedException) { Unsure = true; }
+            if (d == null || !new[] { "ActualText", "Alt", "E" }.Any(d.Has)) return null;
+            return new ContentOp("DP", op.Args[0], new CosDict());
+        }
+
+        /// <summary>Set for a pattern cell: its shapes were cut where the pattern is used, only text and pictures matter.</summary>
+        private bool _cell;
+        private static void Touch(PatternUse p) { if (p != null) p.Touched = true; }
+
+        /// <summary>
+        /// A tiled pattern can hold text or pictures of its own. Whatever any tile shows under a box is removed from the cell, and
+        /// so from every tile that this content stream paints.
+        /// </summary>
+        protected override CosRef OnPattern(PatternUse p)
+        {
+            var d = p.Pattern.Dict; var bb = Box.From(Cos.Nums(d, "BBox")); double sx = Math.Abs(Cos.Num(d, "XStep")), sy = Math.Abs(Cos.Num(d, "YStep")); var m = Mx.From(Cos.Nums(d, "Matrix")) * p.Base;
+            if (sx < 1e-3) sx = bb.W; if (sy < 1e-3) sy = bb.H;
+            var cells = new List<Box>();
+            if (bb.IsEmpty || !m.Invertible || sx < 1e-3 || sy < 1e-3) cells.Add(new Box(-1e6, -1e6, 1e6, 1e6));
+            else
+            {
+                var inv = m.Inverse();
+                foreach (var a in _areas)
+                {
+                    var u = inv.Apply(a); double i0 = Math.Floor((u.X0 - bb.X1) / sx), i1 = Math.Ceiling((u.X1 - bb.X0) / sx), j0 = Math.Floor((u.Y0 - bb.Y1) / sy), j1 = Math.Ceiling((u.Y1 - bb.Y0) / sy);
+                    if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) { cells.Clear(); cells.Add(new Box(-1e6, -1e6, 1e6, 1e6)); break; }
+                    for (double i = i0; i <= i1; i++) for (double j = j0; j <= j1; j++) { var c = new Box(u.X0 - i * sx, u.Y0 - j * sy, u.X1 - i * sx, u.Y1 - j * sy); if (c.Hits(bb)) cells.Add(c); }
+                }
+            }
+            if (cells.Count == 0) return null;
+            var r = new Redactor(Doc, cells) { _cell = true };
+            try
+            {
+                var made = r.RunStream(p.Pattern, Mx.Identity); if (r.Unsure || r.Incomplete) Unsure = true;
+                if (r.Removed.Length > 0) _text.Append('\n').Append(r.Removed).Append('\n'); return made;
+            }
+            catch (Exception e) when (e is CosDamagedException || e is InvalidOperationException) { Unsure = true; return null; }
         }
 
         // ------------------------------------------------------------ images
@@ -104,7 +136,7 @@ namespace Leafline.Core
         protected override List<ContentOp> OnImage(ImageOp i, Level l)
         {
             var m = i.S.Ctm; var quad = Corners(m, new Box(0, 0, 1, 1)); var box = m.Apply(new Box(0, 0, 1, 1)); if (!Hits(box)) return null;
-            if (i.S.FillPattern != null && Cos.Bool(i.Image.Dict, "ImageMask")) CheckPattern(i.S.FillPattern, l);
+            if (Cos.Bool(i.Image.Dict, "ImageMask")) Touch(i.S.FillTile);
             var none = new List<ContentOp>(); Dirty(l);
             if (!m.Invertible) return none;
             var inv = m.Inverse(); var cuts = new List<Box>();          // in image space: unit square, y up
@@ -175,6 +207,7 @@ namespace Leafline.Core
 
         protected override List<ContentOp> OnShading(ContentOp op, GState s, Level l)
         {
+            if (_cell) return null;
             // Paints the whole clip area; the coloured box covers it. Meshes can draw recognisable shapes and are dropped.
             var o = Cos.Resolve(Cos.Dict(l.Res, "Shading")?[op.NameArg(0) ?? ""]); if (!(o is CosStream)) return null;
             Dirty(l); return new List<ContentOp>();
@@ -234,8 +267,8 @@ namespace Leafline.Core
             if (!m.Invertible) { Dirty(l); return p.Clip == null ? new List<ContentOp>() : Plain(p, "n"); }
             var inv = m.Inverse(); var r = new List<ContentOp>(); bool changed = false;
             ContentOp At(string op, Pt u) { inv.Apply(u.X, u.Y, out var x, out var y); return new ContentOp(op, Math.Round(x, 4), Math.Round(y, 4)); }
-            if (p.Fills && p.S.FillPattern != null) CheckPattern(p.S.FillPattern, l);
-            if (p.Strokes && p.S.StrokePattern != null) CheckPattern(p.S.StrokePattern, l);
+            if (p.Fills) Touch(p.S.FillTile); if (p.Strokes) Touch(p.S.StrokeTile);
+            if (_cell) return null;
 
             List<ContentOp> Filled()
             {
