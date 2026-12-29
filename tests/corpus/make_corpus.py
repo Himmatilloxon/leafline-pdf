@@ -349,10 +349,10 @@ def annotations(path):
         types.append(kind)
         a.set_info(title="Reviewer", content=a.info["content"] or f"{kind} comment")
         a.update()
+    fix_annots(doc, page)  # before new_page(), which invalidates `page`
     page2 = text_page(doc, rng, "Redaction marked, not applied", lines=2)
     page2.add_redact_annot(R(72, 85, 300, 100))
     types.append("Redact")
-    fix_annots(doc, page)
     fix_annots(doc, page2)
     finish(doc, path, "Annotations")
     return {"page_count": 2, "annotation_count": len(types), "annotation_types": types,
