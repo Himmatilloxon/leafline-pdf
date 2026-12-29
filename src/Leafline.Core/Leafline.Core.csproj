@@ -5,5 +5,7 @@
     <!-- Pinned: 6.2.4 is the last MIT version we use; 6.5+ is AGPL-3.0. Do not upgrade. -->
     <PackageReference Include="PDFsharp" Version="[6.2.4]" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 </Project>

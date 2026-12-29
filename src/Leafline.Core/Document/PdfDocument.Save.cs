@@ -84,7 +84,7 @@ namespace Leafline.Core
                 using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536))
                 {
                     if (!full && !Cos.HasLogChanges) Store.CopyTo(0, Store.BaseLength, f);
-                    else if (!full && _signedBase) Cos.WriteIncremental(f);
+                    else if (!full && _signedBase && DetectSignatures()) Cos.WriteIncremental(f);
                     else CosWriter.WriteFull(Cos, f, crypt, _fileId, o != null && o.ReduceSize, progress, ct);
                     f.Flush(true);
                 }

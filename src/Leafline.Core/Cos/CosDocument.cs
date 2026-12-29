@@ -511,8 +511,8 @@ namespace Leafline.Core.Cos
         /// <summary>Stored bytes after decryption, filters still applied.</summary>
         public byte[] RawBytes(CosStream s)
         {
-            var b = s.Raw ?? Store.ReadBytes(s.Offset, s.Length);
-            if (s.Raw != null || !s.Encrypted) return b;
+            var b = s.Raw ?? s.Source?.Invoke() ?? Store.ReadBytes(s.Offset, s.Length);
+            if (s.Raw != null || s.Source != null || !s.Encrypted) return b;
             return Crypt.Decrypt(b, s.CryptNum, s.CryptGen, StreamMethod(s));
         }
         public CosCrypt.Method StreamMethod(CosStream s) => MethodFor(Crypt, s, this);
@@ -608,21 +608,15 @@ namespace Leafline.Core.Cos
                 _xref.TryGetValue(n, out var old);
                 ms.SetLength(0);
                 var w = new CosOutput(ms);
-                int bodyAt = WriteIndirect(w, n, 0, o, this, Crypt, null, EncryptNum);
+                WriteIndirect(w, n, 0, o, this, Crypt, null, EncryptNum);
                 w.Flush();
                 int len = (int)ms.Length;
                 long at = Store.Append(ms.GetBuffer(), len);
                 var e = new XrefEntry { Offset = at, LogLength = len };
                 _xref[n] = e;
                 rev.Changes[n] = new KeyValuePair<XrefEntry, XrefEntry>(old, e);
-                if (o is CosStream s && s.Raw != null)
-                {
-                    // Release the memory: the data is in the log now.
-                    int stored = CosCryptLength(s, n);
-                    if (stored >= 0) { s.Offset = at + bodyAt; s.Length = stored; s.Raw = null; s.Encrypted = Crypt != null; s.CryptNum = n; s.CryptGen = 0; }
-                    else { s.Raw = null; _cache.Remove(n); }
-                }
-                else if (o is CosStream) _cache.Remove(n);
+                // Release the memory: the data is in the log now and is read back when needed.
+                if (o is CosStream) _cache.Remove(n);
             }
             _dirty.Clear();
             rev.TrailerAfter = new CosDict(); rev.NextAfter = _next;
@@ -630,7 +624,6 @@ namespace Leafline.Core.Cos
             _trailerSaved = null; _trailerDirty = false;
             return rev;
         }
-        private int CosCryptLength(CosStream s, int n) => Crypt == null ? s.Raw.Length : -1;
 
         /// <summary>Switches to the state before or after a revision.</summary>
         public void Apply(CosRevision r, bool undo)
@@ -646,10 +639,9 @@ namespace Leafline.Core.Cos
 
         // ------------------------------------------------------------ writing
 
-        /// <summary>Writes "n g obj ... endobj" and returns where the stream data starts relative to the object.</summary>
-        internal static int WriteIndirect(CosOutput w, int num, int gen, object o, CosDocument src, CosCrypt crypt, Func<CosRef, object> map, int plainNum)
+        /// <summary>Writes "n g obj ... endobj".</summary>
+        internal static void WriteIndirect(CosOutput w, int num, int gen, object o, CosDocument src, CosCrypt crypt, Func<CosRef, object> map, int plainNum)
         {
-            long start = w.Position; int body = 0;
             w.Raw(num + " " + gen + " obj\n");
             Func<byte[], byte[]> enc = null;
             if (crypt != null && num != plainNum && crypt.Strings != CosCrypt.Method.None) enc = b => crypt.Encrypt(b, num, gen, crypt.Strings);
@@ -663,13 +655,11 @@ namespace Leafline.Core.Cos
                 d["Length"] = (long)data.Length;
                 w.Object(d, map, enc);
                 w.Raw("\nstream\n");
-                body = (int)(w.Position - start);
                 w.Bytes(data, 0, data.Length);
                 w.Raw("\nendstream");
             }
             else w.Object(o, map, enc);
             w.Raw("\nendobj\n");
-            return body;
         }
 
         /// <summary>

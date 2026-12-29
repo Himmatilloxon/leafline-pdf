@@ -69,6 +69,8 @@ namespace Leafline.Core.Cos
         public readonly CosDict Dict;
         /// <summary>Encoded bytes held in memory, or null when they live in the store at Offset.</summary>
         public byte[] Raw;
+        /// <summary>Delivers the encoded bytes on demand, for streams copied from another document.</summary>
+        public System.Func<byte[]> Source;
         public long Offset; public int Length;
         public bool Encrypted; public int CryptNum, CryptGen;     // how the stored bytes are protected
         public CosStream(CosDict d) { Dict = d; }
