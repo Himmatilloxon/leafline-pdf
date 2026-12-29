@@ -233,6 +233,7 @@ namespace Leafline.Core
         {
             var annots = Cos.Array(page, "Annots");
             if (annots == null) return;
+            for (int i = 0; i < annots.Items.Count; i++) if (annots.Items[i] is CosDict inline) annots.Items[i] = Cos.Add(inline);   // /Fields can only refer to objects of their own
             var onPage = new HashSet<CosDict>(annots.Items.Select(a => Cos.Resolve(a) as CosDict).Where(d => d != null));
             foreach (var d in onPage) { var id = Cos.Text(d, "NM"); if (id != null && (_idOwner.ContainsKey(id) || src == Cos)) d["NM"] = null; }
             var srcForm = src.Dict(src.Catalog, "AcroForm");

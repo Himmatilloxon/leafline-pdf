@@ -132,7 +132,7 @@ namespace Leafline.Core
             var cat = Cos.Catalog; var names = Cos.Dict(cat, "Names");
             if (names == null) { names = new CosDict(); cat["Names"] = names; Cos.Touch(cat); }
             if (names.Owner > 0) Cos.Touch(names); else Cos.Touch(cat);
-            var a1 = new CosArray(); foreach (var f in files) { a1.Add(f.Key); a1.Add(f.Value is CosContainer c ? (c.Owner > 0 ? new CosRef(c.Owner) : (object)Cos.Add(c)) : f.Value); }
+            var a1 = new CosArray(); foreach (var f in files) { a1.Add(f.Key); a1.Add(f.Value is CosContainer c ? Cos.Add(c) : f.Value); /* a file written inline becomes its own object; Owner would name the object around it */ }
             names["EmbeddedFiles"] = files.Count == 0 ? null : new CosDict().Set("Names", a1);
         }
 

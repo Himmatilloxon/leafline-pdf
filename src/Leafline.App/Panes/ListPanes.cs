@@ -187,16 +187,18 @@ namespace Leafline.App
         void SaveAll()
         {
             if (list.Items.Count == 0) return;
-            using (var d = new FolderBrowserDialog { Description = "Save all attachments to this folder" }) { if (d.ShowDialog(Shell) != DialogResult.OK) return; ExtractAll(Doc, d.SelectedPath); Shell.SetStatus("Attachments saved."); }
+            using (var d = new FolderBrowserDialog { Description = "Save all attachments to this folder" }) { if (d.ShowDialog(Shell) != DialogResult.OK) return; var missed = ExtractAll(Doc, d.SelectedPath); if (missed.Count == 0) Shell.SetStatus("Attachments saved."); else MessageBox.Show(Shell, "These attachments could not be saved:\n\n" + string.Join("\n", missed.Take(15)) + (missed.Count > 15 ? "\n…" : ""), "Attachments", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
-        internal static void ExtractAll(IPdfDocument doc, string folder)
+        /// <summary>Saves what it can; returns the names and reasons of the rest.</summary>
+        internal static List<string> ExtractAll(IPdfDocument doc, string folder)
         {
-            foreach (var a in doc.Attachments.Get())
+            var missed = new List<string>(); foreach (var a in doc.Attachments.Get())
             {
                 var n = SafeName(a.Name); var f = Path.Combine(folder, n);
                 for (int i = 2; File.Exists(f); i++) f = Path.Combine(folder, Path.GetFileNameWithoutExtension(n) + " (" + i + ")" + Path.GetExtension(n));
-                File.WriteAllBytes(f, doc.Attachments.GetData(a.Index));
+                try { File.WriteAllBytes(f, doc.Attachments.GetData(a.Index)); } catch (Exception e) when (e is PdfException || e is IOException || e is UnauthorizedAccessException) { missed.Add(n + ": " + e.Message); }
             }
+            return missed;
         }
         void Attach() { using (var d = new OpenFileDialog { Title = "Attach a file", Multiselect = true }) if (d.ShowDialog(Shell) == DialogResult.OK) foreach (var f in d.FileNames) Doc.Attachments.Add(f); }
         void Delete() { var a = Selected; if (a != null && MessageBox.Show(Shell, "Delete the attachment “" + a.Name + "”?", "Attachment", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Doc.Attachments.Delete(a.Index); }
