@@ -15,6 +15,25 @@ namespace Leafline.App.Tests
     public class ToolsTests
     {
         [Fact]
+        public void OcrMakesAScanSearchable()
+        {
+            var lang = Ocr.Languages().Select(x => x.Key).FirstOrDefault(x => x.StartsWith("en", StringComparison.OrdinalIgnoreCase)); if (lang == null) return; // no English recognition on this PC
+            using (var scan = new Bitmap(1240, 1754)) // A4 at 150 dpi
+            {
+                scan.SetResolution(150, 150);
+                using (var g = Graphics.FromImage(scan)) using (var f = new Font("Arial", 28, GraphicsUnit.Point)) { g.Clear(Color.White); g.DrawString("Quarterly invoice total", f, Brushes.Black, 150, 400); }
+                using (var d = PdfEngine.CreateBlank(new SizeF(595, 842)))
+                {
+                    d.Content.AddImage(0, new RectangleF(0, 0, 595, 842), scan); Assert.Equal("", (d.Text.GetText(0) ?? "").Trim());
+                    var lines = System.Threading.Tasks.Task.Run(() => Ocr.ReadPage(d, 0, lang, System.Threading.CancellationToken.None)).Result;
+                    Ocr.WriteLayer(d, new Dictionary<int, List<List<Ocr.Word>>> { [0] = lines });
+                    var hit = d.Text.Search("invoice", new SearchOptions(), 0, System.Threading.CancellationToken.None).Single().Rects.Aggregate(RectangleF.Union);
+                    Assert.InRange(hit.Top, 180, 225); Assert.InRange(hit.Left, 130, 260); d.Undo(); Assert.Equal("", (d.Text.GetText(0) ?? "").Trim());
+                }
+            }
+        }
+
+        [Fact]
         public void SavedSignatureIsEncryptedAndComesBack()
         {
             var old = SignatureStore.Folder; SignatureStore.Folder = Path.Combine(Path.GetTempPath(), "LeaflineSig-" + Guid.NewGuid().ToString("N"));

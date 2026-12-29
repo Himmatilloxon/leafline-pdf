@@ -245,7 +245,7 @@ namespace Leafline.Core
             });
         }
         private const string OcrFontName = "LeaflineInvisible";
-        /// <summary>A font without glyphs whose codes are UTF-16 units; shared by all pages.</summary>
+        /// <summary>A font whose codes are UTF-16 units and whose only glyph is a box; shared by all pages.</summary>
         private CosRef OcrFont()
         {
             for (int i = 0; i < PageCount; i++)
@@ -253,8 +253,9 @@ namespace Leafline.Core
                     foreach (var kv in all.Items) if (kv.Value is CosRef r && Cos.Resolve(r) is CosDict f && Cos.Resolve(f["BaseFont"]) is CosName n && n.ToString().TrimStart('/') == OcrFontName) return r;
             var map = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n" +
                 "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfrange\n<0000> <FFFF> <0000>\nendbfrange\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
-            var desc = new CosDict().SetName("Type", "FontDescriptor").SetName("FontName", OcrFontName).Set("Flags", 4L).Set("FontBBox", CosArray.Of(0, -200, 500, 800)).Set("ItalicAngle", 0L).Set("Ascent", 800L).Set("Descent", -200L).Set("CapHeight", 700L).Set("StemV", 80L);
-            var cid = new CosDict().SetName("Type", "Font").SetName("Subtype", "CIDFontType2").SetName("BaseFont", OcrFontName).SetName("CIDToGIDMap", "Identity")
+            var program = BoxFont.Program();
+            var desc = new CosDict().SetName("Type", "FontDescriptor").SetName("FontName", OcrFontName).Set("Flags", 4L).Set("FontBBox", CosArray.Of(0, -200, 500, 800)).Set("ItalicAngle", 0L).Set("Ascent", 800L).Set("Descent", -200L).Set("CapHeight", 700L).Set("StemV", 80L).Set("FontFile2", Cos.Add(CosStream.Flate(new CosDict().Set("Length1", (long)program.Length), program)));
+            var cid = new CosDict().SetName("Type", "Font").SetName("Subtype", "CIDFontType2").SetName("BaseFont", OcrFontName).Set("CIDToGIDMap", Cos.Add(CosStream.Flate(null, BoxFont.AllToBox())))
                 .Set("CIDSystemInfo", new CosDict().SetText("Registry", "Adobe").SetText("Ordering", "Identity").Set("Supplement", 0L)).Set("FontDescriptor", Cos.Add(desc)).Set("DW", 500L);
             return Cos.Add(new CosDict().SetName("Type", "Font").SetName("Subtype", "Type0").SetName("BaseFont", OcrFontName).SetName("Encoding", "Identity-H")
                 .Set("DescendantFonts", new CosArray(new object[] { Cos.Add(cid) })).Set("ToUnicode", Cos.Add(CosStream.Flate(null, CosText.Latin1.GetBytes(map)))));
