@@ -114,7 +114,7 @@ namespace Leafline.App.Tools
             if (key == Keys.Escape) { Finish(false); return true; }
             if (key == (Keys.Control | Keys.Enter)) { Finish(true); return true; }
             if (key == (Keys.Control | Keys.A)) { _text.SelectAll(); return true; }
-            if (key == (Keys.Control | Keys.S) || key == (Keys.Control | Keys.Shift | Keys.S)) Finish(true);
+            if (key == (Keys.Control | Keys.S) || key == (Keys.Control | Keys.Shift | Keys.S)) { var form = FindForm() as MainForm; Finish(true); form?.Run(key == (Keys.Control | Keys.S) ? "file.save" : "file.saveas"); return true; }
             else if (_text.Focused && IsEditKey(key)) return false; // keep page shortcuts away from the text
             return base.ProcessCmdKey(ref msg, key);
         }

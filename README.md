@@ -41,7 +41,7 @@ A real low-end laptop has not been tested. In a simulation, with the program lim
 
 ## Limits worth knowing
 
-- Editing scans needs a text recognition language installed in Windows. It works line by line on printed text; handwriting, very faint print and decorative fonts are not reliable. The font is the closest common one, so check names and numbers against the original.
+- Editing scans needs a text recognition language installed in Windows. It works line by line on printed text; handwriting, very faint print and decorative fonts are not reliable. The font is the closest common one, so check names and numbers (1 and I, 0 and O) against the original. Lines whose letters touch table lines may stay a picture when a whole page is converted.
 - Fill & Sign places a picture of your signature. It does not create certificate-based digital signatures, but it does show and check existing ones.
 - Existing text is edited one run at a time; paragraphs do not reflow.
 - Word export keeps paragraphs and pictures, not tables or columns.

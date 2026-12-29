@@ -101,8 +101,9 @@ namespace Leafline.App.Tools
                     Host.SetStatus(lines.Count == 0 ? "Image selected. No readable words were found in it." : "Click an outlined line to edit its words.");
                 }
                 var line = lines.FirstOrDefault(l => RectangleF.Inflate(l.Box, 2, 2).Contains(_wanted)); if (line == null) return;
-                var look = await Task.Run(() => ScanText.Look(doc, page, line, cts.Token), cts.Token); if (cts.IsCancellationRequested || Dragging || InPlaceEditor.IsOpen) return;
+                var look = await Task.Run(() => ScanText.Look(doc, page, line, cts.Token), cts.Token); if (cts.IsCancellationRequested || Dragging || InPlaceEditor.IsOpen || !view.Canvas.ClientRectangle.IntersectsWith(Rectangle.Round(view.PageToClient(page, line.Box)))) return;
                 if (look == null) { Host.SetStatus("The writing on this line is too faint to edit."); return; }
+                if (line.Partial) Host.SetStatus("Some letters of this line could not be read. Compare it with the picture before you finish.");
                 EditScan(page, line, look);
             }
             catch (OperationCanceledException) { }
@@ -115,7 +116,7 @@ namespace Leafline.App.Tools
             InPlaceEditor.Open(view, page, line.Box, line.Text, style, true, true, (text, r, s) =>
             {
                 text = text.Replace("\n", " "); if (text == line.Text && s.FontName == look.Family && Math.Abs(s.FontSize - look.Size) < .06f && s.TextColor.ToArgb() == look.Ink.ToArgb()) return;
-                _own = true; try { Kit.Try(host, () => { view.Document.Content.ReplaceScannedText(page, new[] { ScanText.Make(line, look, text, s) }); if (_scan.TryGetValue(page, out var l)) l.Remove(line); }); } finally { _own = false; }
+                _own = true; try { Kit.Try(host, () => { var doc = view.Document; var made = new[] { ScanText.Make(line, look, text, s) }; bool fits = !_scan.TryGetValue(page, out var all) || ScanText.Fit(made[0], line, all); host.RunWithProgress("Changing the picture", (p, ct) => doc.Content.ReplaceScannedText(page, made)); if (_scan.TryGetValue(page, out var l)) l.Remove(line); if (!fits) host.SetStatus("The new text is longer than the space before the next text on this line."); }); } finally { _own = false; }
                 view.InvalidatePage(page);
             });
         }
@@ -131,6 +132,7 @@ namespace Leafline.App.Tools
         }
         public override bool KeyDown(KeyEventArgs e)
         {
+            if (_obj != null && !Dragging && _reading != null && e.KeyCode != Keys.Escape) return false; // the user is waiting for the words, not moving the picture
             if (_obj != null && !Dragging)
             {
                 float d = e.Shift ? 10 : 1, x = e.KeyCode == Keys.Left ? -d : e.KeyCode == Keys.Right ? d : 0, y = e.KeyCode == Keys.Up ? -d : e.KeyCode == Keys.Down ? d : 0;

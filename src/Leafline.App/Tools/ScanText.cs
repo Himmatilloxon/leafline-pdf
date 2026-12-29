@@ -14,8 +14,15 @@ namespace Leafline.App.Tools
     /// <summary>A recognised line of a scan. The place is in page space.</summary>
     internal sealed class ScanLine
     {
-        public List<Ocr.Word> Words; public string Text, Lang; public List<string> Langs; public RectangleF Box; public TextLook Look;
-        public ScanLine(List<Ocr.Word> words) { Words = words; Text = Join(words); Box = words.Select(w => w.Box).Aggregate(RectangleF.Union); }
+        public List<Ocr.Word> Words; public string Text, Lang; public RectangleF Box; public TextLook Look;
+        /// <summary>Holds words of two alphabets, which one recogniser alone cannot read again.</summary>
+        public bool Merged;
+        /// <summary>Letters next to the words were not recognised; the text is not complete.</summary>
+        public bool Partial;
+        public ScanLine(List<Ocr.Word> words) { Words = words; Refresh(); }
+        /// <summary>Places of such letters, so that they do not stay behind when the line is replaced.</summary>
+        public List<RectangleF> Extra = new List<RectangleF>();
+        public void Refresh() { Text = Join(Words); Box = Words.Select(w => w.Box).Aggregate(RectangleF.Union); }
         private static bool Wide(char c) => c >= 0x2E80 && c <= 0x9FFF || c >= 0xF900 && c <= 0xFAFF || c >= 0xFF00 && c <= 0xFFEF;
         private static string Join(List<Ocr.Word> words)
         {
@@ -29,6 +36,8 @@ namespace Leafline.App.Tools
         public string Family = "Arial"; public FontStyle Style; public float Size = 10, Angle, Stretch = 1; public PointF Baseline; public Color Ink = Color.Black, Paper = Color.White;
         /// <summary>0 to 1: how well the recognised text, drawn in this font, matches the picture.</summary>
         public double Match;
+        /// <summary>Rating of every font tried.</summary>
+        public readonly Dictionary<string, double> Fits = new Dictionary<string, double>();
         public string FontName => FontNameOf(Family, Style);
         public static string FontNameOf(string family, FontStyle s) => family + ((s & (FontStyle.Bold | FontStyle.Italic)) == 0 ? "" : "," + ((s & FontStyle.Bold) != 0 ? "Bold" : "") + ((s & FontStyle.Italic) != 0 ? "Italic" : ""));
     }
@@ -42,21 +51,88 @@ namespace Leafline.App.Tools
 
         // ---------- reading ----------
 
-        /// <summary>Lines of a page. Every installed language is tried; the one whose text looks most like the picture wins.</summary>
+        /// <summary>
+        /// Lines of a page. Languages with the same alphabet compete by how well their text fits the picture; between alphabets the letters decide,
+        /// line by line, because many Latin and Cyrillic letters look the same and a picture alone cannot tell them apart.
+        /// </summary>
         public static List<ScanLine> Read(IPdfDocument doc, int page, IEnumerable<string> languages, CancellationToken ct, IProgress<double> progress = null)
         {
-            var langs = languages.Take(4).ToList(); List<ScanLine> best = null; double top = -1;
+            var langs = languages.Take(4).ToList(); List<ScanLine> latin = null, other = null; double topLatin = -1, topOther = -1;
             using (var b = Ocr.Picture(doc, page, ct, out float k))
             {
                 int n = 0;
                 foreach (var lang in langs)
                 {
-                    ct.ThrowIfCancellationRequested(); var lines = Ocr.Recognize(b, lang).Select(l => new ScanLine(l) { Lang = lang, Langs = langs }).Where(l => l.Text.Length > 0).ToList(); double score = langs.Count == 1 ? 1 : Score(b, lines); progress?.Report(++n / (langs.Count + .2));
-                    if (score > top) { top = score; best = lines; }
+                    ct.ThrowIfCancellationRequested(); var lines = Join(Ocr.Recognize(b, lang)).SelectMany(Split).Select(l => new ScanLine(l) { Lang = lang }).Where(l => l.Text.Length > 0).ToList(); progress?.Report(++n / (langs.Count + .2));
+                    bool isLatin = Latin(lang); double score = langs.Count(x => Latin(x) == isLatin) == 1 ? 1 : Score(b, lines) - n * .01; // the earlier language wins a draw
+                    if (isLatin) { if (score > topLatin) { topLatin = score; latin = lines; } } else { if (score > topOther) { topOther = score; other = lines; } }
                 }
-                foreach (var l in best ?? new List<ScanLine>()) { foreach (var w in l.Words) w.Box = new RectangleF(w.Box.X / k, w.Box.Y / k, w.Box.Width / k, w.Box.Height / k); l.Box = new RectangleF(l.Box.X / k, l.Box.Y / k, l.Box.Width / k, l.Box.Height / k); }
+                var best = latin == null ? other : other == null ? latin : Merge(latin, other, w => Fits(b, w)); if (best == null) return new List<ScanLine>();
+                foreach (var w in best.SelectMany(l => l.Words).Distinct()) w.Box = new RectangleF(w.Box.X / k, w.Box.Y / k, w.Box.Width / k, w.Box.Height / k);
+                foreach (var l in best) l.Refresh(); return best;
             }
-            return best ?? new List<ScanLine>();
+        }
+        /// <summary>Pieces that stand on one line with no more than a wide space between them belong together.</summary>
+        private static List<List<Ocr.Word>> Join(List<List<Ocr.Word>> lines)
+        {
+            RectangleF Box(List<Ocr.Word> l) => l.Select(w => w.Box).Aggregate(RectangleF.Union); var r = lines.Where(l => l.Count > 0).OrderBy(l => Box(l).X).ToList();
+            for (int i = 0; i < r.Count; i++) for (int j = i + 1; j < r.Count; j++)
+            {
+                var a = r[i].OrderBy(w => w.Box.Right).Last().Box; var b = r[j].OrderBy(w => w.Box.X).First().Box; float h = Math.Min(a.Height, b.Height), gap = b.Left - a.Right;
+                if (gap > -h * .1f && gap < h * 1.45f && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top) > h * .6f && Math.Max(a.Height, b.Height) < h * 1.8f) { r[i].AddRange(r[j]); r.RemoveAt(j); j = i; }
+            }
+            return r;
+        }
+        /// <summary>Cells and columns that stand far apart are separate pieces of text.</summary>
+        private static IEnumerable<List<Ocr.Word>> Split(List<Ocr.Word> line)
+        {
+            float h = line.Max(w => w.Box.Height); var part = new List<Ocr.Word>();
+            foreach (var w in line.OrderBy(w => w.Box.X)) { if (part.Count > 0 && w.Box.Left - part.Max(x => x.Box.Right) > h * 1.5f) { yield return part; part = new List<Ocr.Word>(); } part.Add(w); }
+            if (part.Count > 0) yield return part;
+        }
+        private static readonly string[] Foreign = { "ru", "uk", "be", "bg", "mk", "sr-cyrl", "kk", "ky", "mn", "tg", "tt", "el", "zh", "ja", "ko", "ar", "he", "th", "hi" };
+        internal static bool Latin(string lang) => lang == null || !Foreign.Any(f => lang.StartsWith(f, StringComparison.OrdinalIgnoreCase));
+        private static bool IsLatin(char c) => c < 0x250 && char.IsLetter(c);
+        private static bool IsOther(char c) => c >= 0x370 && char.IsLetter(c);
+        // Cyrillic letters without a Latin twin: a recogniser made for Russian does not put them into English words.
+        private static bool Distinct(char c) => IsOther(c) && (c < 0x400 || c > 0x52F ? "\u03bf\u03c1\u03bd\u03b1\u03c4\u03b9\u03ba\u03c5\u03c7".IndexOf(char.ToLowerInvariant(c)) < 0 && c > 0x3A9 : "жлфцшщъыэюяйіїєґ".IndexOf(char.ToLowerInvariant(c)) >= 0);
+        internal static List<ScanLine> Merge(List<ScanLine> latin, List<ScanLine> other, Func<Ocr.Word, double> fit)
+        {
+            bool Native(IEnumerable<char> t, double share) { var l = t.Where(char.IsLetter).ToList(); return l.Count > 0 && l.Count(IsOther) >= share * l.Count; }
+            var text = other.SelectMany(l => l.Text).ToList(); bool page = Native(text, .5) && text.Count(Distinct) >= .04 * text.Count(IsOther);
+            bool Same(ScanLine a, ScanLine b) => Cover(a.Box, b.Box) > .5f; var r = new List<ScanLine>();
+            foreach (var l in other) if (l.Text.Count(Distinct) > 1 || Native(l.Text, .6) && (l.Text.Any(Distinct) || page) || page && !latin.Any(x => Same(l, x))) r.Add(l);
+            var words = latin.SelectMany(l => l.Words).ToList(); var foreign = other.SelectMany(l => l.Words).ToList();
+            foreach (var l in r) // Latin words and numbers inside a Russian line
+            {
+                bool mostly = l.Words.Count(w => w.Text.Any(Distinct)) >= l.Words.Count(w => w.Text.Any(c => IsLatin(c) && Twins.IndexOf(c) < 0));
+                if (mostly) foreach (var w in l.Words) if (Odd(w.Text)) w.Text = new string(w.Text.Select(c => { int i = Twins.IndexOf(c); return i < 0 ? c : Cyrillic[i]; }).ToArray());
+                Swap(l, w => !mostly && w.Text.Any(IsOther) && !w.Text.Any(Distinct) || w.Text.Any(IsLatin) || w.Text.Any(char.IsDigit) && w.Text.Any(IsOther) && !w.Text.Any(Distinct), words, w => w.Text.Any(IsLatin) && !w.Text.Any(IsOther) && !Odd(w.Text)); l.Refresh();
+                // A short word such as "office" can come back as other Cyrillic letters: here the picture decides.
+                if (mostly) for (int i = 0; i < l.Words.Count; i++)
+                {
+                    var w = l.Words[i]; if (!w.Text.Any(IsOther) || w.Text.Any(Distinct) || w.Text.Length < 3) continue;
+                    var o = words.FirstOrDefault(x => Cover(x.Box, w.Box) > .8f && x.Text.Any(c => IsLatin(c) && char.IsLower(c) && Twins.IndexOf(c) < 0) && !x.Text.Any(IsOther)); if (o != null && fit(o) > fit(w) + .06) { l.Words[i] = o; l.Refresh(); l.Merged = true; }
+                }
+            }
+            var taken = r.ToList();
+            foreach (var l in latin) { if (taken.Any(x => Same(l, x))) continue; Swap(l, w => true, foreign, w => w.Text.Count(char.IsLetter) > 2 && w.Text.Where(char.IsLetter).All(IsOther) && w.Text.Any(Distinct)); r.Add(l); }
+            return r.OrderBy(l => l.Box.Y).ToList();
+        }
+        // Small Cyrillic letters that are read as Latin ones, often as capitals: "nporpaMMY".
+        private const string Twins = "aeocpxynurkmMTHKBYACEOPXg", Cyrillic = "аеосрхупигктмтнквуасеорхд";
+        private static bool Odd(string t) { bool jump = false; for (int i = 1; i < t.Length; i++) jump |= char.IsLower(t[i - 1]) && char.IsUpper(t[i]); return jump && t.All(c => !IsLatin(c) || Twins.IndexOf(c) >= 0); }
+        private static void Swap(ScanLine l, Func<Ocr.Word, bool> which, List<Ocr.Word> from, Func<Ocr.Word, bool> good)
+        {
+            bool any = false; for (int i = 0; i < l.Words.Count; i++) { if (!which(l.Words[i])) continue; var box = l.Words[i].Box; var o = from.FirstOrDefault(w => good(w) && Cover(w.Box, box) > .8f && Cover(box, w.Box) > .8f); if (o != null && o != l.Words[i]) { l.Words[i] = o; any = true; } }
+            if (any) { l.Refresh(); l.Merged = true; }
+        }
+        /// <summary>Part of the smaller box that the two share.</summary>
+        private static float Cover(RectangleF a, RectangleF b) { var c = RectangleF.Intersect(a, b); return c.IsEmpty ? 0 : c.Width * c.Height / Math.Max(1e-3f, Math.Min(a.Width * a.Height, b.Width * b.Height)); }
+
+        private static double Fits(Bitmap b, Ocr.Word w)
+        {
+            var ink = Ink.From(b, Rectangle.Round(w.Box)); return ink == null ? 0 : Families.Take(3).Max(f => { var s = Shape.Get(f, FontStyle.Regular, w.Text); if (s == null) return 0; double m = s.Match(ink, out double wider); return m - .3 * Math.Abs(Math.Log(Math.Max(.01, wider))); });
         }
         private static double Score(Bitmap b, List<ScanLine> lines)
         {
@@ -103,7 +179,7 @@ namespace Leafline.App.Tools
             {
                 int M(int shift) { var h = new int[256]; foreach (var c in l) h[c >> shift & 255]++; int n = 0; for (int i = 0; i < 256; i++) { n += h[i]; if (n >= l.Count * part) return i; } return 0; } return Color.FromArgb(M(16), M(8), M(0));
             }
-            private static bool Split(int[] hist, int count, out int cut, out double low, out double high)
+            internal static bool Split(int[] hist, int count, out int cut, out double low, out double high)
             {
                 double sum = 0; for (int i = 0; i < 256; i++) sum += (double)i * hist[i]; double below = 0, n = 0, best = -1; cut = 0; low = high = 0;
                 for (int i = 0; i < 255; i++) { n += hist[i]; below += (double)i * hist[i]; if (n == 0) continue; double rest = count - n; if (rest == 0) break; double a = below / n, z = (sum - below) / rest, v = n * rest * (z - a) * (z - a); if (v > best) { best = v; cut = i; low = a; high = z; } }
@@ -147,42 +223,44 @@ namespace Leafline.App.Tools
         /// </summary>
         public static TextLook Look(IPdfDocument doc, int page, ScanLine line, CancellationToken ct)
         {
-            if (line.Look != null) return line.Look; var first = Measure(doc, page, line, ct); double best = Value(line, first); if (best >= .72 || line.Lang == null) return line.Look = first;
+            if (line.Look != null) return line.Look; var first = Measure(doc, page, line, ct); double best = Value(line, first); if (best >= .72 || line.Merged || line.Lang == null) return line.Look = first;
             var size = doc.GetPageSize(page); var area = line.Box; area.Inflate(area.Height + 4, area.Height * .5f + 1); area.Intersect(new RectangleF(PointF.Empty, size)); var box = line.Box; ScanLine keep = null; TextLook look = first;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            foreach (var dpi in new[] { 180f, 130f, 240f, 400f }) foreach (var lang in line.Langs ?? new List<string> { line.Lang })
+            foreach (var dpi in new[] { 180f, 130f, 240f, 400f }) 
             {
                 if (best >= .8 || sw.ElapsedMilliseconds > 2500) break;
                 ct.ThrowIfCancellationRequested(); float k = dpi / 72; int m = 24; var tile = new Rectangle((int)(area.X * k), (int)(area.Y * k), (int)Math.Ceiling(area.Width * k), (int)Math.Ceiling(area.Height * k)); if (tile.Width + 2 * m > 4000 || tile.Height < 5) continue; List<Ocr.Word> words;
                 using (var b = doc.Render(page, k, tile, 0, RenderFlags.None, ct)) using (var framed = new Bitmap(tile.Width + 2 * m, Math.Max(60, tile.Height + 2 * m), PixelFormat.Format32bppArgb))
                 {
                     using (var g = Graphics.FromImage(framed)) { g.Clear(first?.Paper ?? Color.White); g.DrawImage(b, new Rectangle(m, m, tile.Width, tile.Height), new Rectangle(0, 0, tile.Width, tile.Height), GraphicsUnit.Pixel); }
-                    words = Ocr.Recognize(framed, lang).Where(l => { var y = (l.Average(w => w.Box.Y + w.Box.Height / 2) - m + tile.Y) / k; return y > box.Top + box.Height * .15f && y < box.Bottom - box.Height * .15f; }).SelectMany(l => l).ToList();
+                    words = Ocr.Recognize(framed, line.Lang).Where(l => { var y = (l.Average(w => w.Box.Y + w.Box.Height / 2) - m + tile.Y) / k; return y > box.Top + box.Height * .15f && y < box.Bottom - box.Height * .15f; }).SelectMany(l => l).ToList();
                 }
                 foreach (var w in words) w.Box = new RectangleF((w.Box.X - m + tile.X) / k, (w.Box.Y - m + tile.Y) / k, w.Box.Width / k, w.Box.Height / k);
                 words = words.Where(w => w.Box.Right > box.Left && w.Box.Left < box.Right).OrderBy(w => w.Box.X).ToList(); if (words.Count == 0) continue;
-                var other = new ScanLine(words) { Lang = lang, Langs = line.Langs }; if (other.Text.Length == 0 || other.Box.Width < box.Width * .85f) continue; var lk = Measure(doc, page, other, ct); double v = Value(other, lk); if (v > best + .02) { best = v; keep = other; look = lk; }
+                var other = new ScanLine(words) { Lang = line.Lang }; if (other.Text.Length == 0 || other.Box.Width < box.Width * .85f) continue; var lk = Measure(doc, page, other, ct); double v = Value(other, lk); if (v > best + .02) { best = v; keep = other; look = lk; }
             }
-            if (keep != null) { line.Words = keep.Words; line.Text = keep.Text; line.Box = keep.Box; line.Lang = keep.Lang; } return line.Look = look;
+            if (keep != null) { line.Words = keep.Words; line.Text = keep.Text; line.Box = keep.Box; line.Partial = keep.Partial; line.Extra = keep.Extra; } return line.Look = look;
         }
         /// <summary>The match, less for characters that the language does not have: a sign of a misreading.</summary>
         private static double Value(ScanLine l, TextLook k)
         {
-            if (k == null) return -1; bool wide = l.Lang != null && (l.Lang.StartsWith("zh") || l.Lang.StartsWith("ja") || l.Lang.StartsWith("ko")); int odd = wide ? 0 : l.Text.Count(c => c >= 0x2E80 || c >= 0xE000 && c <= 0xF8FF); bool mixed = l.Text.Any(c => c < 0x250 && char.IsLetter(c)) && l.Text.Any(c => c >= 0x370 && c < 0x530); return k.Match - Math.Min(1, odd * .3) - (mixed ? .1 : 0);
+            if (k == null) return -1; bool wide = l.Lang != null && (l.Lang.StartsWith("zh") || l.Lang.StartsWith("ja") || l.Lang.StartsWith("ko")); int odd = wide ? 0 : l.Text.Count(c => c >= 0x2E80 || c >= 0xE000 && c <= 0xF8FF); bool mixed = l.Text.Any(c => c < 0x250 && char.IsLetter(c)) && l.Text.Any(c => c >= 0x370 && c < 0x530); return k.Match - Math.Min(1, odd * .3) - (mixed && !l.Merged ? .1 : 0) - (l.Partial ? .15 : 0);
         }
-        private static TextLook Measure(IPdfDocument doc, int page, ScanLine line, CancellationToken ct)
+        private static TextLook Measure(IPdfDocument doc, int page, ScanLine line, CancellationToken ct, string only = null)
         {
             var size = doc.GetPageSize(page); float k = 300f / 72; var area = line.Box; area.Inflate(area.Height * .6f + 2, area.Height * .6f + 2); area.Intersect(new RectangleF(PointF.Empty, size));
             var tile = Rectangle.FromLTRB((int)(area.Left * k), (int)(area.Top * k), (int)Math.Ceiling(area.Right * k), (int)Math.Ceiling(area.Bottom * k)); if (tile.Width < 4 || tile.Height < 4) return null;
             using (var b = doc.Render(page, k, tile, 0, RenderFlags.None, ct))
             {
                 var all = line.Words.Where(w => !string.IsNullOrEmpty(w.Text)).Select(w => { var i = Ink.From(b, Rectangle.Round(new RectangleF(w.Box.X * k - tile.X, w.Box.Y * k - tile.Y, w.Box.Width * k, w.Box.Height * k))); return new { w.Text, Ink = i }; }).Where(x => x.Ink != null).ToList(); if (all.Count == 0) return null;
+                line.Extra = Rest(b, line.Words.Select(w => new RectangleF(w.Box.X * k - tile.X, w.Box.Y * k - tile.Y, w.Box.Width * k, w.Box.Height * k)).ToList()).Select(q => new RectangleF((q.X + tile.X) / k, (q.Y + tile.Y) / k, q.Width / k, q.Height / k)).ToList(); line.Partial = line.Extra.Count > 0;
                 var probe = all.OrderByDescending(x => Math.Min(x.Text.Length, 14)).Take(3).ToList(); var best = new TextLook { Match = -1 }; double top = -9;
                 foreach (var f in Families)
                     foreach (var st in new[] { FontStyle.Regular, FontStyle.Bold, FontStyle.Italic, FontStyle.Bold | FontStyle.Italic })
                     {
                         double m = 0, off = 0; int n = 0; foreach (var x in probe) { var s = Shape.Get(f, st, x.Text); if (s == null) continue; m += s.Match(x.Ink, out double wider); off += Math.Abs(Math.Log(Math.Max(.01, wider))); n++; } if (n < probe.Count) continue; m /= n; off /= n;
-                        double v = m - .5 * off + (f == "Arial" || f == "Times New Roman" ? .012 : 0) + (st == FontStyle.Regular ? .01 : 0); if (v > top) { top = v; best.Family = f; best.Style = st; best.Match = m; }
+                        double v = m - .5 * off + (f == "Arial" || f == "Times New Roman" ? .03 : f == "Courier New" ? .02 : 0) - ((st & FontStyle.Bold) == 0 ? 0 : f == "Courier New" ? .16 : .045) - ((st & FontStyle.Italic) != 0 ? .02 : 0); // print and scanning make letters heavier
+                        var key = TextLook.FontNameOf(f, st); best.Fits[key] = v; if (only != null && key != only) continue; if (v > top) { top = v; best.Family = f; best.Style = st; best.Match = m; }
                     }
                 if (best.Match < 0) return null;
                 // Size from the height of the letters, then where each word stands on the line.
@@ -195,6 +273,24 @@ namespace Leafline.App.Tools
                 best.Stretch = whole == null ? 1 : (float)Math.Max(.7, Math.Min(1.4, (right - left) / Math.Max(1, whole.Box.Width * px))); left -= (whole?.Box.Left ?? 0) * px * best.Stretch;
                 best.Angle = (float)(Math.Atan(slope) * 180 / Math.PI); best.Baseline = new PointF((float)((tile.X + left) / k), (float)((tile.Y + start + slope * left) / k)); best.Ink = Plain(probe[0].Ink.Dark); best.Paper = probe[0].Ink.Paper; best.Match = all.Average(x => { var s = Shape.Get(best.Family, best.Style, x.Text); return s == null ? 0 : s.Match(x.Ink, out _); }); return best;
             }
+        }
+        /// <summary>Writing right beside a word, closer than a space, that belongs to no word.</summary>
+        private static unsafe List<RectangleF> Rest(Bitmap b, List<RectangleF> words)
+        {
+            var rest = new List<RectangleF>(); float h = words.Max(w => w.Height), top = words.Average(w => w.Top), bottom = words.Average(w => w.Bottom); int y0 = Math.Max(0, (int)(top - h * .3f)), y1 = Math.Min(b.Height, (int)(bottom + h * .3f)), a = (int)(top + (bottom - top) * .25f), z = (int)(top + (bottom - top) * .75f); if (z - a < 3 || a < 0 || z >= b.Height) return rest;
+            var hist = new int[256]; int w1 = b.Width; var light = new byte[w1 * b.Height]; var d = b.LockBits(new Rectangle(0, 0, w1, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try { for (int y = 0; y < b.Height; y++) { byte* p = (byte*)d.Scan0 + (long)y * d.Stride; for (int x = 0; x < w1; x++, p += 4) { byte l = (byte)((p[2] * 77 + p[1] * 150 + p[0] * 29) >> 8); light[y * w1 + x] = l; if (y >= y0 && y < y1) hist[l]++; } } } finally { b.UnlockBits(d); }
+            int count = hist.Sum(); if (!Ink.Split(hist, count, out int cut, out double lo, out double hi) || hi - lo < 24) return rest; int dark = 0; for (int i = 0; i <= cut; i++) dark += hist[i]; bool darkInk = dark * 2 <= count; bool Is(int x, int y) => (light[y * w1 + x] <= cut) == darkInk;
+            bool Free(int x) => !words.Any(w => x >= w.Left - h * .05f && x <= w.Right + h * .05f);
+            // Inked columns in the middle of the letters; a border of a table runs on above and below and does not count.
+            bool Letter(int x) { int n = 0, all = 0; for (int y = y0; y < y1; y++) if (Is(x, y)) { all++; if (y >= a && y < z) n++; } return n > 0 && all < (y1 - y0) * .9; }
+            int need = Math.Max(2, (int)(h * .15f)), near = (int)(h * .35f);
+            foreach (var w in words) foreach (int side in new[] { -1, 1 })
+            {
+                int from = side < 0 ? (int)(w.Left - h * .05f) - 1 : (int)(w.Right + h * .05f) + 1, found = 0, last = 0; for (int i = 0; i < h * 4; i++) { int x = from + side * i; if (x < 0 || x >= w1 || !Free(x)) break; if (Letter(x)) { found++; last = i; } else if (found == 0 ? i > near : i - last > near) break; }
+                if (found >= need) rest.Add(RectangleF.FromLTRB(side < 0 ? from - last - 1 : from, top - h * .05f, side < 0 ? from + 1 : from + last + 2, bottom + h * .15f));
+            }
+            return rest;
         }
         private static double Mid(IEnumerable<double> v) { var l = v.OrderBy(x => x).ToList(); return l.Count % 2 == 1 ? l[l.Count / 2] : (l[l.Count / 2 - 1] + l[l.Count / 2]) / 2; }
         /// <summary>Scanners tint black slightly.</summary>
@@ -210,24 +306,27 @@ namespace Leafline.App.Tools
             bool other = style != null && style.FontName != k.Family, resized = style != null && Math.Abs(style.FontSize - k.Size) > .05f; float grow = l.Box.Height * .06f;
             return new ScannedLine
             {
-                Words = l.Words.Select(w => RectangleF.Inflate(w.Box, grow, grow)).ToArray(), Text = text, Baseline = k.Baseline, Angle = k.Angle, Stretch = other || resized ? 1 : k.Stretch,
+                Words = l.Words.Select(w => w.Box).Concat(l.Extra).Select(b => RectangleF.Inflate(b, grow, grow)).ToArray(), Text = text, Baseline = k.Baseline, Angle = k.Angle, Stretch = other || resized ? 1 : k.Stretch,
                 FontName = other ? TextLook.FontNameOf(style.FontName, k.Style) : k.FontName, FontSize = resized ? style.FontSize : k.Size, Color = style?.TextColor ?? k.Ink
             };
         }
 
-        /// <summary>Languages to try, the last chosen one first. Tells the user when Windows has none.</summary>
-        public static List<string> Languages(IAppHost h)
+        /// <summary>Makes the letters narrower, within reason, when the text would run into the next piece on the same line. False when that is not enough.</summary>
+        public static bool Fit(ScannedLine made, ScanLine line, IEnumerable<ScanLine> others)
         {
-            var l = Ocr.Languages().Select(x => x.Key).ToList(); var last = h.Settings.Get("ocr.lang"); if (l.Remove(last)) l.Insert(0, last);
-            if (l.Count == 0) Kit.Info(h, "Edit scanned text", "Text recognition is not available on this PC. Add a language with \"Optical character recognition\" in Windows Settings > Time & language > Language & region."); return l;
+            var next = others.Where(o => o != line && o.Box.Left > line.Box.Left + line.Box.Width / 2 && Math.Min(o.Box.Bottom, line.Box.Bottom) - Math.Max(o.Box.Top, line.Box.Top) > line.Box.Height * .4f).Select(o => o.Box.Left).DefaultIfEmpty(float.MaxValue).Min(); if (next == float.MaxValue || made.Text.Trim().Length == 0) return true;
+            var face = made.FontName.Split(','); var st = FontStyle.Regular; if (face.Length > 1) { if (face[1].Contains("Bold")) st |= FontStyle.Bold; if (face[1].Contains("Italic")) st |= FontStyle.Italic; }
+            var shape = Shape.Get(face[0], st, made.Text); if (shape == null) return true; float room = next - made.Baseline.X - made.FontSize * .25f, need = shape.Box.Right * made.FontSize * made.Stretch; if (need <= room) return true;
+            float k = Math.Max(.75f, room / need); made.Stretch *= k; return need * k <= room + .5f;
         }
         /// <summary>True when the topmost thing under the middle of a line is a picture.</summary>
         internal static bool InPicture(IPdfDocument doc, int page, RectangleF box) => doc.Content.HitTestObject(page, new PointF(box.X + box.Width / 2, box.Y + box.Height / 2), 0)?.IsImage == true;
 
         /// <summary>Makes every clearly readable line of the pages editable; one undo step.</summary>
-        public static void Convert(IAppHost h, int[] pages)
+        public static void Convert(IAppHost h, int[] pages, string lang)
         {
-            var langs = Languages(h); if (langs.Count == 0) return; int done = 0, left = 0; var doc = h.Document; var work = new Dictionary<int, List<ScannedLine>>();
+            // The chosen language; for another alphabet also one with Latin letters, for names and numbers.
+            var langs = Latin(lang) ? new List<string> { lang } : new[] { lang }.Concat(Ocr.Languages().Select(x => x.Key).Where(Latin).Take(1)).ToList(); int done = 0, left = 0; var doc = h.Document; var work = new Dictionary<int, List<ScannedLine>>();
             if (!h.RunWithProgress("Making the scan editable", (p, ct) =>
             {
                 for (int i = 0; i < pages.Length; i++) { ct.ThrowIfCancellationRequested(); work[pages[i]] = Lines(doc, pages[i], langs, ct, out int skipped); left += skipped; p.Report((i + 1.0) / (pages.Length + 1)); }
@@ -238,8 +337,13 @@ namespace Leafline.App.Tools
         }
         internal static List<ScannedLine> Lines(IPdfDocument doc, int page, List<string> langs, CancellationToken ct, out int skipped)
         {
-            var r = new List<ScannedLine>(); skipped = 0;
-            foreach (var l in Read(doc, page, langs, ct)) { ct.ThrowIfCancellationRequested(); if (!InPicture(doc, page, l.Box)) continue; var k = Look(doc, page, l, ct); if (k == null || k.Match < .5) skipped++; else r.Add(Make(l, k, l.Text)); }
+            var r = new List<ScannedLine>(); skipped = 0; var lines = new List<ScanLine>();
+            foreach (var l in Read(doc, page, langs, ct)) { ct.ThrowIfCancellationRequested(); if (InPicture(doc, page, l.Box)) { Look(doc, page, l, ct); lines.Add(l); } }
+            // Most pages use one font for the text. A line that fits it nearly as well as its own best font has it too.
+            var usual = lines.Where(l => l.Look != null && l.Look.Match >= .5).GroupBy(l => l.Look.FontName).OrderByDescending(x => x.Sum(l => l.Text.Length)).FirstOrDefault()?.Key;
+            foreach (var l in lines)
+            {
+                var k = l.Look; if (k != null && k.FontName != usual && k.Fits.TryGetValue(usual ?? "", out var fit) && fit > k.Fits[k.FontName] - .06) { var same = Measure(doc, page, l, ct, usual); if (same != null) k = l.Look = same; } if (k == null || k.Match < .5 || l.Partial) skipped++; else r.Add(Make(l, k, l.Text)); }
             return r;
         }
     }

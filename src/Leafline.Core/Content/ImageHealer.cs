@@ -8,11 +8,12 @@ namespace Leafline.Core
     internal static class ImageHealer
     {
         /// <summary>False when the part shows nothing that stands out.</summary>
-        public static unsafe bool Remove(Bitmap b, Rectangle part)
+        /// <param name="word">Size of the whole word in pixels; larger than the part when a scan is cut into strips.</param>
+        public static unsafe bool Remove(Bitmap b, Rectangle part, SizeF word)
         {
             if (part.Width < 1 || part.Height < 1) return false;
             // Look a little further than the word itself, so that paper is the larger class even under heavy type.
-            int m = Math.Max(3, part.Height / 3); var area = Rectangle.Intersect(Rectangle.Inflate(part, m, m), new Rectangle(0, 0, b.Width, b.Height));
+            int m = Math.Max(3, (int)(word.Height / 3)); var area = Rectangle.Intersect(Rectangle.Inflate(part, m, m), new Rectangle(0, 0, b.Width, b.Height));
             int w = area.Width, h = area.Height; var ink = new bool[w * h]; var light = new byte[w * h];
             var d = b.LockBits(area, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
             try
@@ -24,8 +25,8 @@ namespace Leafline.Core
                 // Soft edges and compression noise belong to the letters: the limit lies closer to the paper.
                 double paper = darkInk ? high : low, limit = paper + ((darkInk ? low : high) - paper) * .28;
                 for (int i = 0; i < ink.Length; i++) ink[i] = darkInk ? light[i] < limit : light[i] > limit;
-                int soft = Math.Max(1, part.Height / 22); var rules = Grow(TakeRules(ink, w, h, part.Height), w, h, soft); ink = Grow(ink, w, h, soft); // rules are neither writing nor paper
-                var inner = new Rectangle(part.X - area.X, part.Y - area.Y, part.Width, part.Height); var random = new Random(part.X * 7919 + part.Y); int reach = Math.Max(6, part.Height);
+                int soft = Math.Max(1, (int)(word.Height / 22)); var rules = Grow(TakeRules(ink, w, h, word), w, h, soft); ink = Grow(ink, w, h, soft); // rules are neither writing nor paper
+                var inner = new Rectangle(part.X - area.X, part.Y - area.Y, part.Width, part.Height); var random = new Random(part.X * 7919 + part.Y); int reach = Math.Max(6, (int)word.Height);
                 for (int y = inner.Top; y < inner.Bottom; y++)
                     for (int x = inner.Left; x < inner.Right; x++)
                     {
@@ -41,16 +42,16 @@ namespace Leafline.Core
         }
 
         /// <summary>Moves the lines of a form or table that run through the area out of the ink.</summary>
-        private static bool[] TakeRules(bool[] ink, int w, int h, int height)
+        private static bool[] TakeRules(bool[] ink, int w, int h, SizeF word)
         {
-            var rules = new bool[ink.Length]; int longRun = Math.Max(w * 6 / 10, height * 2);
+            var rules = new bool[ink.Length]; int longRun = (int)Math.Max(Math.Max(w, word.Width) * .6f, word.Height * 2);
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w;)
                 {
                     if (!ink[y * w + x]) { x++; continue; } int s = x; while (x < w && ink[y * w + x]) x++;
                     if (x - s >= longRun) for (int i = s; i < x; i++) { ink[y * w + i] = false; rules[y * w + i] = true; }
                 }
-            for (int x = 0; x < w; x++) { int y = 0; while (y < h && (ink[y * w + x] || rules[y * w + x])) y++; if (y == h) for (y = 0; y < h; y++) { ink[y * w + x] = false; rules[y * w + x] = true; } }
+            if (h >= word.Height * 1.25f) for (int x = 0; x < w; x++) { int y = 0; while (y < h && (ink[y * w + x] || rules[y * w + x])) y++; if (y == h) for (y = 0; y < h; y++) { ink[y * w + x] = false; rules[y * w + x] = true; } }
             return rules;
         }
         private static bool[] Grow(bool[] a, int w, int h, int r)

@@ -145,27 +145,28 @@ namespace Leafline.Core
             if (Cos.Bool(i.Image.Dict, "ImageMask")) Touch(i.S.FillTile);
             var none = new List<ContentOp>(); Dirty(l);
             if (!m.Invertible) return none;
-            var inv = m.Inverse(); var cuts = new List<Box>();          // in image space: unit square, y up
+            var inv = m.Inverse(); var cuts = new List<Box>(); var full = new List<Box>();          // in image space: unit square, y up
             foreach (var a in _areas)
             {
                 var c = Common(quad, a); if (Area(c) <= 0) continue;
                 var b = Box.Empty; foreach (var p in c) { inv.Apply(p.X, p.Y, out var x, out var y); b.Add(x, y); }
                 if (Heal == null && b.X0 <= .0005 && b.Y0 <= .0005 && b.X1 >= .9995 && b.Y1 >= .9995) return none;
-                cuts.Add(b);
+                cuts.Add(b); var f = Box.Empty; foreach (var p in Corners(inv, a)) f.Add(p.X, p.Y); full.Add(f);
             }
             if (cuts.Count == 0) return null;
-            var made = Blank(i.Image, cuts); if (made == null && Heal != null) throw new PdfException("The picture on this page has a format that cannot be changed.");
+            var made = Blank(i.Image, cuts, full); if (made == null && Heal != null) throw new PdfException("The picture on this page has a format that cannot be changed.");
             return made == null ? none : new List<ContentOp> { new ContentOp("Do", new CosName(Put(l, "XObject", made, "LFi"))) };
         }
 
         /// <summary>New image object without the pixels in the given parts, or null when the picture cannot be decoded.</summary>
-        private CosRef Blank(CosStream image, List<Box> cuts)
+        private CosRef Blank(CosStream image, List<Box> cuts, List<Box> full)
         {
+            SizeF Word(Bitmap b, int n) => new SizeF((float)((full[n].X1 - full[n].X0) * b.Width), (float)((full[n].Y1 - full[n].Y0) * b.Height));
             bool stencil = Cos.Bool(image.Dict, "ImageMask");
             using (var bmp = Doc.DecodeImage(image))
             {
                 if (bmp == null) return null;
-                if (Heal != null) { foreach (var q in cuts) ImageHealer.Remove(bmp, Pixels(bmp, q)); } else Paint(bmp, cuts, stencil ? Color.White : Color.Black);
+                if (Heal != null) { for (int n = 0; n < cuts.Count; n++) ImageHealer.Remove(bmp, Pixels(bmp, cuts[n]), Word(bmp, n)); } else Paint(bmp, cuts, stencil ? Color.White : Color.Black);
                 CosRef r;
                 if (stencil)
                 {
@@ -184,7 +185,7 @@ namespace Leafline.Core
                     using (var mb = Doc.DecodeImage(ms))
                     {
                         if (mb == null) return null;
-                        bool st = k == "Mask"; if (Heal != null) foreach (var q in cuts) ImageHealer.Remove(mb, Pixels(mb, q)); else Paint(mb, cuts, Color.Black);
+                        bool st = k == "Mask"; if (Heal != null) for (int n = 0; n < cuts.Count; n++) ImageHealer.Remove(mb, Pixels(mb, cuts[n]), Word(mb, n)); else Paint(mb, cuts, Color.Black);
                         if (st) Invert(mb, Heal != null ? new List<Box>() : cuts);           // black paints in a stencil, white in a soft mask
                         var mr = Doc.AddImageObject(mb); var mo = (CosStream)Cos.Resolve(mr); mo.Dict.SetName("ColorSpace", "DeviceGray"); if (ms.Dict.Has("Matte")) mo.Dict["Matte"] = ms.Dict["Matte"];
                         made.Dict["SMask"] = mr;

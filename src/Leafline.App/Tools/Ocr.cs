@@ -72,7 +72,7 @@ namespace Leafline.App.Tools
                 var mode = d.Choice("Result", new[] { "Make this document searchable (looks the same)", "Editable text (replaces the words in the picture)", "Text to copy" }); var skip = d.Tick("Skip pages that already have text", true);
                 d.Note("Recognition runs on this PC with the engine built into Windows; nothing is sent anywhere. Results depend on the quality of the scan and may contain errors. More languages can be added in Windows Settings.");
                 if (!d.Run()) return;
-                var lang = langs[l.SelectedIndex].Key; h.Settings.Set("ocr.lang", lang); var todo = pages.GetSet().Where(p => !skip.Checked || mode.SelectedIndex == 1 || (doc.Text.GetText(p) ?? "").Trim().Length < 3).ToArray(); if (mode.SelectedIndex == 1) { ScanText.Convert(h, todo); return; }
+                var lang = langs[l.SelectedIndex].Key; h.Settings.Set("ocr.lang", lang); var todo = pages.GetSet().Where(p => !skip.Checked || mode.SelectedIndex == 1 || (doc.Text.GetText(p) ?? "").Trim().Length < 3).ToArray(); if (mode.SelectedIndex == 1) { ScanText.Convert(h, todo, lang); return; }
                 if (todo.Length == 0) { Kit.Info(h, "Recognise text", "All these pages already have text."); return; }
                 bool pdf = mode.SelectedIndex == 0;
                 var found = new Dictionary<int, List<List<Word>>>();

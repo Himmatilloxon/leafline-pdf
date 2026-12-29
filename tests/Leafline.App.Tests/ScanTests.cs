@@ -125,6 +125,36 @@ namespace Leafline.App.Tests
         }
 
         [Fact]
+        public void EnglishStaysLatinWhenRussianIsInstalledToo()
+        {
+            if (!Has("ru") || !Has("en")) return;
+            var t = new[] { "The committee met on Tuesday to review the page layout of the annual", "Old paper records are kept for ten years because the law says so.", "Please open the window, take a cup of tea and read the note again.", "The course begins at noon; seats are free but places are few.", "A map of the area shows the park, the cape and the ocean shore.", "Our code on the paper reads AB-1207. Some words: age, open, pope." };
+            using (var d = Scan(t, "Arial", pt: 11, dpi: 150, noise: 4)) foreach (var langs in new[] { new[] { "en", "ru" }, new[] { "ru", "en" } })
+            {
+                var use = langs.Select(x => Langs.First(y => y.StartsWith(x))).ToArray(); var got = Bg(() => ScanText.Lines(d, 0, use.ToList(), default, out _)); foreach (var l in got) Console.WriteLine(" | " + l.Text); Assert.Equal(t, got.Select(x => x.Text));
+            }
+        }
+
+        [Fact]
+        public void RussianLinesKeepTheirLatinWords()
+        {
+            if (!Has("ru") || !Has("en")) return; var t = new[] { "Скачайте программу Leafline для Windows", "Сумма", "Invoice number 40817 of March", "Счёт отправлен в office сегодня утром" };
+            using (var d = Scan(t, "Arial", pt: 14, noise: 4)) { var got = Bg(() => ScanText.Read(d, 0, Langs, default)).Select(x => x.Text).ToList(); foreach (var l in got) Console.WriteLine(" | " + l); Assert.Equal(t.Select(x => x.Replace('ё', 'е')), got.Select(x => x.Replace('ё', 'е'))); }
+        }
+
+        [Fact]
+        public void ScanCutIntoThinStripsIsCleanedToo()
+        {
+            if (!Has("en")) return;
+            using (var d = Scan(Letter, "Arial", noise: 0, dpi: 150)) using (var b = Shot(d, 150 / 72f))
+            {
+                d.Pages.InsertBlank(1, new SizeF(595, 842)); int n = 8; float k = 842f / b.Height; for (int y = 0; y < 60 * n; y += n) using (var strip = b.Clone(new Rectangle(0, 150 + y, b.Width, n), b.PixelFormat)) d.Content.AddImage(1, new RectangleF(0, (150 + y) * k, 595, n * k), strip); d.Pages.Delete(new[] { 0 });
+                var l = Bg(() => ScanText.Read(d, 0, Langs, default)).Single(x => x.Text.StartsWith("Payment")); d.Content.ReplaceScannedText(0, new[] { ScanText.Make(l, Bg(() => ScanText.Look(d, 0, l, default)), "") }); Dump(d, "strips-1"); Assert.DoesNotContain(Bg(() => ScanText.Read(d, 0, Langs, default)), x => Math.Abs(x.Box.Y - l.Box.Y) < 4);
+                using (var after = Shot(d)) for (float x = l.Box.Left; x < l.Box.Right; x += .5f) for (float y = l.Box.Top + 1; y < l.Box.Bottom - 1; y += .5f) Assert.True(after.GetPixel((int)(x * 2), (int)(y * 2)).GetBrightness() > .6, x + "," + y);
+            }
+        }
+
+        [Fact]
         public void TheWholePageBecomesText()
         {
             if (!Has("en")) return;
@@ -140,7 +170,8 @@ namespace Leafline.App.Tests
         {
             if (!Has("en")) return; w.Settle(); var doc = w.Form.Tab.Document; var line = Bg(() => ScanText.Read(doc, 0, Langs, default)).First(x => x.Text.StartsWith("Scanned"));
             Assert.True(w.Form.Run("edit.object")); var c = w.View.PageToClient(0, line.Box); var at = new PointF(c.X + c.Width / 2, c.Y + c.Height / 2); w.Down(at); w.Up(at); w.Until(() => InPlaceEditor.IsOpen, "line editor", 30000);
-            var box = w.View.Canvas.Controls.Find("InPlaceText", true).Single(); Assert.Equal("Scanned sheet 1", box.Text); var shots = Environment.GetEnvironmentVariable("LEAF_SHOTS"); if (shots != null) { Application.DoEvents(); using (var b = new Bitmap(w.Form.Width, w.Form.Height)) { w.Form.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(shots, "ui.png")); } } box.Text = "Edited sheet 1"; InPlaceEditor.CommitActive();
+            var box = w.View.Canvas.Controls.Find("InPlaceText", true).Single(); Assert.Equal("Scanned sheet 1", box.Text); var shots = Environment.GetEnvironmentVariable("LEAF_SHOTS"); if (shots != null) { Application.DoEvents(); using (var b = new Bitmap(w.Form.Width, w.Form.Height)) { w.Form.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(shots, "ui.png")); } } box.Text = "Edited sheet 1"; InPlaceEditor.CommitActive(); Application.DoEvents();
+            var next = Bg(() => ScanText.Read(doc, 0, Langs, default))[3]; c = w.View.PageToClient(0, next.Box); at = new PointF(c.X + c.Width / 2, c.Y + c.Height / 2); int t0 = Environment.TickCount; w.Down(at); w.Up(at); w.Until(() => InPlaceEditor.IsOpen, "second line"); Console.WriteLine("second click match ms " + (Environment.TickCount - t0)); Assert.Equal(next.Text, w.View.Canvas.Controls.Find("InPlaceText", true).Single().Text); InPlaceEditor.CommitActive();
             Assert.Contains("Edited sheet 1", doc.Text.GetText(0)); Assert.True(w.Form.Run("edit.undo")); Assert.DoesNotContain("Edited", doc.Text.GetText(0) ?? "");
         });
     }
