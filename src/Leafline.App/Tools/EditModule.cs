@@ -173,15 +173,9 @@ namespace Leafline.App.Tools
         /// <summary>{page} is the place of the page in the document, or its place among the chosen pages; both counted from <paramref name="first"/>.</summary>
         internal static void AddNumbered(IPdfDocument doc, string label, int[] pages, HeaderFooterOptions op, bool byPlace, int first, IProgress<double> pr = null)
         {
-            var last = (first - 1 + (byPlace ? doc.PageCount : pages.Length)).ToString(); string X(string t) => t?.Replace("{pages}", last);
-            op.HeaderLeft = X(op.HeaderLeft); op.HeaderCenter = X(op.HeaderCenter); op.HeaderRight = X(op.HeaderRight); op.FooterLeft = X(op.FooterLeft); op.FooterCenter = X(op.FooterCenter); op.FooterRight = X(op.FooterRight);
-            bool numbered = new[] { op.HeaderLeft, op.HeaderCenter, op.HeaderRight, op.FooterLeft, op.FooterCenter, op.FooterRight }.Any(t => t != null && t.Contains("{page}"));
-            using (doc.BeginEdit(label))
-                for (int i = 0; i < pages.Length;) // the engine counts up from the first page of each call, so pages that follow each other go together
-                {
-                    int n = 1; while (i + n < pages.Length && (!byPlace || !numbered || pages[i + n] == pages[i] + n)) n++;
-                    op.StartNumber = first + (byPlace ? pages[i] : i); doc.Content.AddHeaderFooter(pages.Skip(i).Take(n).ToArray(), op); op.BatesStart += n; i += n; pr?.Report(i / (double)pages.Length);
-                }
+            op.PageNumbers = pages.Select((p, i) => first + (byPlace ? p : i)).ToArray(); op.PageTotal = first - 1 + (byPlace ? doc.PageCount : pages.Length);
+            using (doc.BeginEdit(label)) doc.Content.AddHeaderFooter(pages, op);
+            pr?.Report(1);
         }
         public static void HeaderFooter(IAppHost h, bool bates)
         {
