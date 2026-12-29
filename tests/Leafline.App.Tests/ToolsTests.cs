@@ -79,6 +79,44 @@ namespace Leafline.App.Tests
             Assert.EndsWith("damaged_truncated_repaired.pdf", MainForm.SuggestedPath(w.Form.Tab, doc.FilePath, true)); Assert.Equal(Path.GetDirectoryName(doc.FilePath), Path.GetDirectoryName(MainForm.SuggestedPath(w.Form.Tab, doc.FilePath, true)));
         });
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] keys); // for this thread only
+        static void Raise(Control c, string method, Point p) => typeof(Control).GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(c, new object[] { new MouseEventArgs(MouseButtons.Left, 1, p.X, p.Y, 0) });
+
+        [Fact]
+        public void CtrlDragCopiesPagesInOneStep() => Window.Run("simple_text.pdf", w =>
+        {
+            var tab = w.Form.Tab; tab.Nav.Show("pages"); w.Settle(); var pane = Find<ThumbnailPane>(w.Form, "Thumbnails"); var cell = typeof(ThumbnailPane).GetMethod("Cell", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var a = (Rectangle)cell.Invoke(pane, new object[] { 0 }); var b = (Rectangle)cell.Invoke(pane, new object[] { 1 }); var from = new Point(a.X + a.Width / 2, a.Y + a.Height / 2); var to = new Point(from.X, b.Bottom - 6); var first = tab.Document.Text.GetText(0);
+            var keys = new byte[256]; keys[(int)Keys.ControlKey] = 0x80; SetKeyboardState(keys);
+            try { Raise(pane, "OnMouseDown", from); Raise(pane, "OnMouseMove", new Point(from.X, from.Y + 12)); Raise(pane, "OnMouseMove", to); Assert.Same(Ui.CopyCursor, pane.Cursor); Raise(pane, "OnMouseUp", to); } finally { SetKeyboardState(new byte[256]); }
+            Application.DoEvents(); Assert.Equal(6, tab.Document.PageCount); Assert.Equal(first, tab.Document.Text.GetText(2)); Assert.Equal(first, tab.Document.Text.GetText(0)); tab.Document.Undo(); Assert.Equal(5, tab.Document.PageCount); Assert.False(tab.Document.CanUndo);
+        });
+
+        [Fact]
+        public void RedactionMarkIsRepeatedOnceOnEveryPage()
+        {
+            using (var d = PdfEngine.Open(Window.Corpus("simple_text.pdf")))
+            {
+                d.Annotations.Add(new PdfAnnotation { Kind = AnnotationKind.Redaction, Page = 1, Quads = new[] { new RectangleF(50, 60, 100, 20) }, FillColor = Color.Black, OverlayText = "Removed" }); var m = d.Annotations.GetPage(1).ToList();
+                Assert.Equal(new[] { 2, 3 }, RedactOps.Repeat(d, m, new[] { 1, 2, 3 })); Assert.Equal(new[] { 0, 4 }, RedactOps.Repeat(d, m, new[] { 0, 1, 2, 3, 4 })); Assert.Equal("Removed", d.Annotations.GetPage(4).Single().OverlayText);
+                d.Undo(); Assert.Empty(d.Annotations.GetPage(0)); Assert.Empty(d.Annotations.GetPage(4)); Assert.Single(d.Annotations.GetPage(3));
+            }
+        }
+
+        [Fact]
+        public void ToolStylesKeepDashAndOverlayAndReadOldSettings()
+        {
+            var f = new FileSettings(); new ToolStyle { Dash = new[] { 3f, 2.5f }, Overlay = "a|b; ж", OverlayRepeat = true }.Save(f, "style.test"); var s = ToolStyle.Load(f, "style.test"); Assert.Equal(new[] { 3f, 2.5f }, s.Dash); Assert.Equal("a|b; ж", s.Overlay); Assert.True(s.OverlayRepeat);
+            f.Set("style.test", string.Join("|", f.Get("style.test").Split('|').Take(7))); s = ToolStyle.Load(f, "style.test"); Assert.Null(s.Dash); Assert.Null(s.Overlay); f.Set("style.test", null);
+        }
+
+        [Fact]
+        public void BookmarkStylesAreShownInTheTree() => Window.Run("bookmarks_nested.pdf", w =>
+        {
+            var tab = w.Form.Tab; var l = tab.Document.Outline.Get().ToList(); l[0].Bold = true; l[1].Color = Color.FromArgb(200, 0, 0); tab.Document.Outline.Set(l);
+            tab.Nav.Show("bookmarks"); var tree = Find<TreeView>(w.Form, "BookmarkTree"); w.Until(() => tree.Nodes.Count > 1, "bookmarks"); Assert.True(tree.Nodes[0].NodeFont.Bold); Assert.Equal(200, tree.Nodes[1].ForeColor.R); Assert.Null(tree.Nodes[1].NodeFont);
+        });
+
         [Fact]
         public void BookmarksKeepValidReferencesAfterEveryEdit() => Window.Run("bookmarks_nested.pdf", w =>
         {

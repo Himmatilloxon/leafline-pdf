@@ -210,6 +210,13 @@ namespace Leafline.Core
         public string ReviewStatus;                         // Accepted, Rejected, Completed, Cancelled or null
         public string StatusAuthor;                         // input only: who sets ReviewStatus; null = Author
         public bool Locked;
+        /// <summary>Lengths of dashes and gaps in points; null = solid line.</summary>
+        public float[] Dash;
+        public string Subject;
+        /// <summary>Redaction: text printed on the filled area when the mark is applied, in TextColor and FontSize; made smaller when it does not fit.</summary>
+        public string OverlayText;
+        /// <summary>Redaction: repeats OverlayText until the area is full.</summary>
+        public bool OverlayRepeat;
         public PdfAnnotation Clone() { return (PdfAnnotation)MemberwiseClone(); }
     }
     public interface IPdfAnnotations
@@ -259,6 +266,10 @@ namespace Leafline.Core
         void Rotate(int[] pages, int deltaDegrees);
         void Delete(int[] pages);                           // refuses to delete every page
         void Move(int[] pages, int insertBefore);
+        /// <summary>Puts independent copies of the pages, in their document order, before a page.</summary>
+        void Copy(int[] pages, int insertBefore);
+        /// <summary>Copies pages of another open document, with its unsaved changes. Returns the number of pages inserted.</summary>
+        int InsertFrom(IPdfDocument source, int[] sourcePages, int insertBefore);
         void Duplicate(int[] pages);
         void InsertBlank(int insertBefore, SizeF size, int count = 1);
         /// <summary>sourcePages null = all. Returns the number of pages inserted.</summary>
@@ -319,6 +330,7 @@ namespace Leafline.Core
     public sealed class PdfBookmark
     {
         public string Title; public int Page = -1; public PointF? Point; public string Uri; public bool Open;
+        public bool Bold, Italic; public Color? Color;      // Color null = the reader's default
         /// <summary>Set by the engine; identifies the stored bookmark. Keep it when editing, so that actions and styles survive. Null for new ones.</summary>
         public string Source;
         public List<PdfBookmark> Children = new List<PdfBookmark>();

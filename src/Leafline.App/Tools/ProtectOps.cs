@@ -23,6 +23,7 @@ namespace Leafline.App.Tools
             {
                 var u = d.Field("Password to open", "", 1, true); var u2 = d.Field("Repeat password to open", "", 1, true);
                 var o = d.Field("Permissions password", "", 1, true); var o2 = d.Field("Repeat permissions password", "", 1, true);
+                var hint = d.Note(" "); hint.Name = "PasswordStrength"; d.Edited += () => hint.Text = Strength(u.Text.Length > 0 ? u.Text : o.Text);
                 d.Note("The permissions password lets you change these settings later. Everyone else gets the rights below.");
                 var print = d.Choice("Printing", new[] { "Allowed", "Low resolution only", "Not allowed" });
                 var change = d.Choice("Changes", new[] { "Anything", "Comments, form filling and signing", "Form filling and signing", "Only page order, insert and rotate", "Nothing" });
@@ -53,6 +54,13 @@ namespace Leafline.App.Tools
             }
         }
 
+        /// <summary>Rough guidance from length and variety; never a promise.</summary>
+        internal static string Strength(string p)
+        {
+            if (p.Length == 0) return "Use at least 12 characters, or several unrelated words.";
+            int set = (p.Any(char.IsLower) ? 26 : 0) + (p.Any(char.IsUpper) ? 26 : 0) + (p.Any(char.IsDigit) ? 10 : 0) + (p.Any(c => !char.IsLetterOrDigit(c)) ? 30 : 0); double bits = Math.Min(p.Length, p.Distinct().Count() * 2) * Math.Log(Math.Max(2, set), 2);
+            return "Password strength: " + (p.Length < 8 || bits < 45 ? "weak. Make it longer." : bits < 70 ? "medium. More characters make it stronger." : "good.");
+        }
         public static void Remove(IAppHost h)
         {
             var doc = h.Document; IPdfDocument owner = null; if (!RedactOps.ConfirmMarks(h, doc, "Saving") || !Kit.ConfirmRewrite(h, "Removing the protection")) return;
@@ -135,6 +143,36 @@ namespace Leafline.App.Tools
                 var p = d.Pages(doc, h.View, "Selected pages"); if (!d.Run()) return;
                 using (doc.BeginEdit("Mark pages for redaction")) foreach (var i in p.GetSet()) doc.Annotations.Add(Mark(h, i, new[] { new RectangleF(PointF.Empty, doc.GetPageSize(i)) }));
             }
+        }
+        /// <summary>Puts the selected mark (or the marks of the current page) at the same place on other pages.</summary>
+        public static void Repeat(IAppHost h)
+        {
+            var doc = h.Document; var marks = AnnotationSelection.For(h.View).Items.Where(a => a.Kind == AnnotationKind.Redaction).ToList();
+            if (marks.Count == 0) marks = AnnotationCache.Get(doc, h.View.CurrentPage).Where(a => a.Kind == AnnotationKind.Redaction).ToList();
+            if (marks.Count == 0) { Kit.Info(h, "Repeat mark", "Select a redaction mark, or go to the page that has it."); return; }
+            using (var d = new FormDialog(h, "Repeat mark on pages", "Repeat"))
+            {
+                d.Note((marks.Count == 1 ? "The mark" : "The " + marks.Count + " marks") + " on page " + (marks[0].Page + 1) + " will be placed at the same position on these pages. Existing marks stay."); var p = d.Pages(doc, h.View); if (!d.Run()) return;
+                var set = p.GetSet(); List<int> done = null; if (!h.RunWithProgress("Repeating marks", (pr, ct) => done = Repeat(doc, marks, set, ct))) return;
+                if (done.Count == 0) { h.SetStatus("These pages already have the mark, or are too small for it."); return; } Marked(h, done.Count, done);
+            }
+        }
+        /// <summary>Returns the page of every mark that was added.</summary>
+        internal static List<int> Repeat(IPdfDocument doc, List<PdfAnnotation> marks, int[] pages, CancellationToken ct = default)
+        {
+            var done = new List<int>(); bool Same(RectangleF a, RectangleF b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) + Math.Abs(a.Width - b.Width) + Math.Abs(a.Height - b.Height) < 0.5f;
+            using (doc.BeginEdit("Repeat redaction mark"))
+                foreach (var p in pages)
+                {
+                    ct.ThrowIfCancellationRequested(); var there = doc.Annotations.GetPage(p).Where(a => a.Kind == AnnotationKind.Redaction).ToList(); var page = new RectangleF(PointF.Empty, doc.GetPageSize(p));
+                    foreach (var m in marks)
+                    {
+                        if (p == m.Page) continue; var q = (m.Quads ?? new[] { m.Bounds }).Select(r => RectangleF.Intersect(r, page)).Where(r => r.Width > 1 && r.Height > 1).ToArray(); if (q.Length == 0) continue;
+                        var box = q.Aggregate(RectangleF.Union); if (there.Any(a => Same((a.Quads ?? new[] { a.Bounds }).Aggregate(RectangleF.Union), box))) continue;
+                        var c = Geo.Copy(m); c.Id = null; c.Page = p; c.Quads = q; c.Bounds = box; c.Locked = false; doc.Annotations.Add(c); done.Add(p);
+                    }
+                }
+            return done;
         }
         public static void Clear(IAppHost h)
         {

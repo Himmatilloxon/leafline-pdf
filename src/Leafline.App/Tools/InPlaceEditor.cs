@@ -164,12 +164,13 @@ namespace Leafline.App.Tools
             var p = view.Canvas.PointToScreen(new Point((int)r.Right + 8, (int)r.Top)); var area = Screen.FromPoint(p).WorkingArea;
             f.StartPosition = FormStartPosition.Manual;
             f.Location = new Point(Math.Max(area.Left, Math.Min(p.X, area.Right - f.Width)), Math.Max(area.Top, Math.Min(p.Y, area.Bottom - f.Height)));
+            view.Canvas.Disposed += f.ViewGone; f.FormClosed += (s, e) => view.Canvas.Disposed -= f.ViewGone;
             f.Show(host.Window); f._text.Focus(); f._text.SelectionStart = f._text.TextLength;
         }
 
         private NotePopup(IAppHost host, IPdfDocument doc, PdfAnnotation a)
         {
-            _host = host; _doc = doc; _a = a;
+            _host = host; _doc = doc; _a = Geo.Copy(a); _doc.Changed += DocChanged;
             AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = SystemFonts.MessageBoxFont;
             FormBorderStyle = FormBorderStyle.SizableToolWindow; ShowInTaskbar = false; ClientSize = new Size(290, 170); MinimumSize = new Size(180, 120); KeyPreview = true;
             Name = "NotePopup"; Text = Kit.Describe(a.Kind); AccessibleName = "Comment text";
@@ -187,6 +188,19 @@ namespace Leafline.App.Tools
         }
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); Commit(); }
         protected override void OnFormClosing(FormClosingEventArgs e) { Commit(); if (_open == this) _open = null; base.OnFormClosing(e); }
+        protected override void OnFormClosed(FormClosedEventArgs e) { _doc.Changed -= DocChanged; base.OnFormClosed(e); }
+        private void ViewGone(object s, EventArgs e) { _cancel = true; Close(); }
+        /// <summary>The window goes when its comment is deleted or undone, and follows the comment to its new page number.</summary>
+        private void DocChanged(object s, DocumentChangedEventArgs e)
+        {
+            if (e.Kind == ChangeKind.Saved || e.Kind == ChangeKind.Metadata) return; bool pages = e.Kind == ChangeKind.Structure;
+            this.Post(() =>
+            {
+                if (_cancel || IsDisposed) return; bool On(int p) => p < _doc.PageCount && _doc.Annotations.GetPage(p).Any(x => x.Id == _a.Id);
+                try { if (On(_a.Page)) return; if (pages) for (int p = 0; p < _doc.PageCount; p++) if (On(p)) { _a.Page = p; return; } } catch (ObjectDisposedException) { }
+                _cancel = true; Close();
+            });
+        }
         private void Commit()
         {
             if (_cancel || _saved && !_text.Modified || !_text.Modified) return;
