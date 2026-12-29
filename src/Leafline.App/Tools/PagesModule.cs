@@ -21,10 +21,10 @@ namespace Leafline.App.Tools
             yield return C("pages.rotateright", "Rotate &Right", 201, "rotateright", (h, s, w) => h.Document.Pages.Rotate(s, 90), true);
             yield return C("pages.rotate", "Ro&tate Pages…", 202, "rotateright", PageOps.Rotate, false, CS | Keys.R);
             yield return C("pages.insertblank", "Insert &Blank Page…", 300, "insertpage", PageOps.InsertBlank, true);
-            yield return C("pages.insertfile", "&Insert from File…", 301, "insertfile", PageOps.InsertFile, true, CS | Keys.I);
+            yield return C("pages.insertfile", "&Insert from File…", 301, "insert", PageOps.InsertFile, true, CS | Keys.I);
             yield return C("pages.replace", "Re&place Pages…", 302, "replace", PageOps.Replace);
             yield return C("pages.duplicate", "D&uplicate", 303, "duplicate", (h, s, w) => h.Document.Pages.Duplicate(s));
-            yield return C("pages.move", "&Move Pages…", 304, "move", PageOps.Move);
+            yield return C("pages.move", "&Move Pages…", 304, "pages", PageOps.Move);
             yield return C("pages.delete", "&Delete Pages…", 400, "deletepage", PageOps.Delete, true, CS | Keys.D);
             yield return C("pages.extract", "&Extract Pages…", 500, "extract", PageOps.Extract, true, Keys.None, PdfPermissions.Copy);
             yield return C("pages.split", "&Split Document…", 501, "split", PageOps.Split, false, Keys.None, PdfPermissions.Copy);

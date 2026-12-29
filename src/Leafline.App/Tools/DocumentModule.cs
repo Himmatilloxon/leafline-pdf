@@ -15,20 +15,20 @@ namespace Leafline.App.Tools
         private const PdfPermissions Copy = PdfPermissions.Copy, Mod = PdfPermissions.Modify;
         public IEnumerable<AppCommand> GetCommands()
         {
-            yield return Kit.Cmd("create.blank", "&Blank Document…", Create, 200, "createpdf", DocOps.NewBlank, needsDocument: false);
+            yield return Kit.Cmd("create.blank", "&Blank Document…", Create, 200, "new", DocOps.NewBlank, needsDocument: false);
             yield return Kit.Cmd("create.images", "From &Images…", Create, 201, "addimage", DocOps.FromImages, needsDocument: false);
-            yield return Kit.Cmd("create.clipboard", "From &Clipboard", Create, 202, "clipboard", DocOps.FromClipboard, needsDocument: false);
-            yield return Kit.Cmd("create.text", "From &Text File…", Create, 203, "exporttext", DocOps.FromTextFile, needsDocument: false);
+            yield return Kit.Cmd("create.clipboard", "From &Clipboard", Create, 202, "paste", DocOps.FromClipboard, needsDocument: false);
+            yield return Kit.Cmd("create.text", "From &Text File…", Create, 203, "text", DocOps.FromTextFile, needsDocument: false);
             yield return Kit.Cmd("doc.combine", "Co&mbine Files…", Create, 300, "combine", h => CombineDialog.Show(h), needsDocument: false, tip: "Join PDF files and images into one PDF", toolbar: "pages");
 
-            yield return Kit.Cmd("export.images", "&Images…", Export, 600, "exportimage", DocOps.ExportImages, Copy);
-            yield return Kit.Cmd("export.text", "&Text…", Export, 601, "exporttext", DocOps.ExportText, Copy);
-            yield return Kit.Cmd("export.word", "&Word Document…", Export, 602, "exportword", DocOps.ExportWord, Copy);
-            yield return Kit.Cmd("export.extractimages", "&Pictures Inside the Document…", Export, 603, "images", DocOps.ExtractImages, Copy);
+            yield return Kit.Cmd("export.images", "&Images…", Export, 600, "image", DocOps.ExportImages, Copy);
+            yield return Kit.Cmd("export.text", "&Text…", Export, 601, "text", DocOps.ExportText, Copy);
+            yield return Kit.Cmd("export.word", "&Word Document…", Export, 602, "file", DocOps.ExportWord, Copy);
+            yield return Kit.Cmd("export.extractimages", "&Pictures Inside the Document…", Export, 603, "image", DocOps.ExtractImages, Copy);
 
             yield return Kit.Cmd("doc.reduce", "&Reduce File Size…", Doc, 100, "compress", DocOps.Reduce);
             yield return Kit.Cmd("doc.compare", "&Compare Documents…", Doc, 101, "compare", CompareWindow.Start, Copy);
-            yield return Kit.Cmd("doc.ocr", "Recognise &Text (OCR)…", Doc, 200, "ocr", Ocr.Run, Copy, tip: "Make scanned pages searchable");
+            yield return Kit.Cmd("doc.ocr", "Recognise &Text (OCR)…", Doc, 200, "selecttext", Ocr.Run, Copy, tip: "Make scanned pages searchable");
 
             yield return Kit.Cmd("protect.set", "&Password and Permissions…", Protect, 100, "lock", SecurityOps.Protect);
             yield return Kit.Cmd("protect.remove", "&Remove Security…", Protect, 101, "unlock", SecurityOps.Remove, enabled: h => h.Document?.IsEncrypted == true);
@@ -36,11 +36,11 @@ namespace Leafline.App.Tools
 
             yield return Kit.Cmd("redact.text", "Mark &Text", Redact, 100, "redact", h => MarkupActions.Run(h, AnnotationKind.Redaction), Mod, "Mark text for removal",
                 isChecked: h => h.View?.Tool is MarkupTool t && t.Name == Kit.Describe(AnnotationKind.Redaction));
-            yield return CommentModule.Tool("redact.area", "Mark &Area", Redact, 101, "redactarea", h => new ShapeTool(AnnotationKind.Redaction), Mod);
-            yield return Kit.Cmd("redact.pages", "Mark Whole &Pages…", Redact, 102, "redactarea", RedactOps.Pages, Mod);
-            yield return Kit.Cmd("redact.search", "&Search and Mark…", Redact, 103, "redactsearch", RedactOps.Search, Mod);
+            yield return CommentModule.Tool("redact.area", "Mark &Area", Redact, 101, "marquee", h => new ShapeTool(AnnotationKind.Redaction), Mod);
+            yield return Kit.Cmd("redact.pages", "Mark Whole &Pages…", Redact, 102, "marquee", RedactOps.Pages, Mod);
+            yield return Kit.Cmd("redact.search", "&Search and Mark…", Redact, 103, "search", RedactOps.Search, Mod);
             yield return Kit.Cmd("redact.clear", "&Clear All Marks", Redact, 200, null, RedactOps.Clear, Mod);
-            yield return Kit.Cmd("redact.apply", "App&ly Redactions…", Redact, 300, "redactapply", RedactOps.Apply, Mod);
+            yield return Kit.Cmd("redact.apply", "App&ly Redactions…", Redact, 300, "check", RedactOps.Apply, Mod);
         }
     }
 

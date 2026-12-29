@@ -54,6 +54,7 @@ namespace Leafline.App.Dialogs
                 }
                 catch (PdfException ex) { bad.Add(Path.GetFileName(f) + ": " + ex.Message); }
             if (_list.SelectedItems.Count == 0 && _list.Items.Count > 0) _list.Items[0].Selected = true;
+            Revalidate();
             if (bad.Count > 0) Kit.Info(Host, "Files not added", string.Join("\n", bad), this);
             if (signed) Kit.Info(Host, "Signed file", "At least one file has a digital signature. The combined file will not keep it.", this);
         }

@@ -16,7 +16,7 @@ namespace Leafline.App.Tools
         {
             yield return CommentModule.Tool("edit.addtext", "Add &Text", M, 100, "addtext", h => new AddTextTool(), P, "edit");
             yield return CommentModule.Tool("edit.addimage", "Add &Image…", M, 101, "addimage", h => { var f = Kit.AskOpen(h, "Add image", Kit.ImageFilter); return f == null ? null : new AddImageTool(ImageUtil.Load(f[0])); }, P, "edit");
-            yield return CommentModule.Tool("edit.object", "&Edit Text and Objects", M, 200, "edittext", h => new EditObjectTool(), P, "edit");
+            yield return CommentModule.Tool("edit.object", "&Edit Text and Objects", M, 200, "edit", h => new EditObjectTool(), P, "edit");
             yield return Kit.Cmd("edit.header", "&Header and Footer…", M, 400, "headerfooter", h => PageMarkDialogs.HeaderFooter(h, false), P, toolbar: "edit");
             yield return Kit.Cmd("edit.bates", "&Bates Numbering…", M, 401, "bates", h => PageMarkDialogs.HeaderFooter(h, true), P);
             yield return Kit.Cmd("edit.watermark", "&Watermark…", M, 402, "watermark", PageMarkDialogs.Watermark, P, toolbar: "edit");
