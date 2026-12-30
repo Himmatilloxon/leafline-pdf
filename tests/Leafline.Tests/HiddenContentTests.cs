@@ -13,6 +13,20 @@ namespace Leafline.Tests
     /// <summary>Text that readers and search report differently from what is shown, and what redaction must do about it.</summary>
     public class HiddenContentTests
     {
+        [Fact]
+        public void Hidden_text_of_a_scanner_can_be_taken_off_and_typed_text_stays()
+        {
+            using (var w = new Work())
+            {
+                Page(w["a.pdf"], "BT 3 Tr /F1 12 Tf 72 700 Td (SCANNERTEXT) Tj ET", ""); Page(w["b.pdf"], "BT 3 Tr /F1 12 Tf 72 700 Td (SCANNERTEXT) Tj 0 Tr 0 -40 Td (typed words) Tj ET", "");
+                using (var d = PdfEngine.Open(w["a.pdf"])) { Assert.False(d.Content.HasVisibleText(0)); d.Content.RemoveHiddenText(0); Assert.DoesNotContain("SCANNER", d.Text.GetText(0) ?? ""); d.Undo(); Assert.Contains("SCANNERTEXT", d.Text.GetText(0)); }
+                using (var d = PdfEngine.Open(w["b.pdf"])) using (var before = d.Page(0))
+                {
+                    Assert.True(d.Content.HasVisibleText(0)); d.Content.RemoveHiddenText(0); using (var after = d.Page(0)) Assert.Equal(0, Util.Diff(before, after)); d.Save(w["c.pdf"]);
+                }
+                using (var d = PdfEngine.Open(w["c.pdf"])) { var t = d.Text.GetText(0); Assert.DoesNotContain("SCANNER", t); Assert.Contains("typed words", t); }
+            }
+        }
         private const string Font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>";
         /// <summary>Objects: 4 content, 5 font, then the extra ones from 6.</summary>
         internal static void Page(string path, string content, string resources = "", string catalog = "", params string[] extra) => Raw.Write(path, new[]

@@ -161,9 +161,59 @@ namespace Leafline.App.Tests
             using (var d = Scan(Letter, "Arial"))
             {
                 Assert.Equal(Letter, Bg(() => ScanText.Lines(d, 0, Langs.Where(x => x.StartsWith("en")).ToList(), default, out _)).Select(x => x.Text));
-                var r = Bg(() => { var x = ScanText.Lines(d, 0, Langs, default, out int skipped); Assert.Equal(0, skipped); return x; }); Assert.Equal(4, r.Count); d.Content.ReplaceScannedText(0, r); Assert.Equal(Letter, r.Select(x => x.Text)); Dump(d, "all-1"); var t = d.Text.GetText(0); foreach (var l in Letter) Assert.Contains(l, t);
+                var r = Bg(() => { var x = ScanText.Clear(d, 0, Langs, default, out var skipped); foreach (var s in skipped) Console.WriteLine("left " + s.Text + " unsure " + s.Unsure + " match " + s.Look?.Match); Assert.Empty(skipped); return x; }); Assert.Equal(4, r.Count); d.Content.ReplaceScannedText(0, r); Assert.Equal(Letter, r.Select(x => x.Text)); Dump(d, "all-1"); var t = d.Text.GetText(0); foreach (var l in Letter) Assert.Contains(l, t);
                 Assert.Empty(ScanText.Lines(d, 0, Langs, default, out _)); d.Undo(); Assert.Equal("", (d.Text.GetText(0) ?? "").Trim());
             }
+        }
+
+        /// <summary>The window as it opens, Start pressed: a scan with hidden gibberish from the scanner must not count as done. LEAF_SCAN may name another file.</summary>
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        public void RecogniseTextWorksOnAScanThatHasHiddenTextAlready(int result) => Window.Run(Environment.GetEnvironmentVariable("LEAF_SCAN") ?? "scan_images.pdf", w =>
+        {
+            if (!Has("en")) return; w.Settle(); var doc = w.Form.Tab.Document; if (doc.PageCount > 1) doc.Pages.Delete(Enumerable.Range(1, doc.PageCount - 1).ToArray()); doc.Content.AddHiddenText(0, new[] { new HiddenWord { Text = "gibber3axa3", Box = new RectangleF(70, 90, 80, 14) } }); int started = 0; string said = null; var log = new List<string>();
+            using (var t = new System.Windows.Forms.Timer { Interval = 50 })
+            {
+                t.Tick += (s, e) =>
+                {
+                    var d = Application.OpenForms.OfType<Leafline.App.Dialogs.FormDialog>().FirstOrDefault(); if (d == null || !d.Visible) return; if (started++ > 0) { said = d.Text; d.Close(); return; }
+                    IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(x => new[] { x }.Concat(All(x))); var lists = All(d).OfType<ComboBox>().Where(x => x.Items.Count == 3 && x.Items[0].ToString().Contains("searchable")).ToList(); lists.Single().SelectedIndex = result; ((Button)d.AcceptButton).PerformClick();
+                };
+                t.Start(); int t0 = Environment.TickCount; Assert.True(w.Form.Run("doc.ocr")); t.Stop(); Console.WriteLine("ms " + (Environment.TickCount - t0) + " pages " + doc.PageCount + " | " + (doc.Text.GetText(0) ?? "").Replace("\r\n", " / "));
+            }
+            Assert.Equal(1, started); Assert.Null(said); var text = doc.Text.GetText(0); Assert.DoesNotContain("gibber3axa3", text); if (Environment.GetEnvironmentVariable("LEAF_SCAN") == null) Assert.Contains("Scanned sheet 1", text); Assert.Equal(result == 1, doc.Content.HasVisibleText(0));
+            int asked = 0; w.Form.AskUser = (message, caption, buttons) => { asked++; Assert.Contains("Save changes", message); return DialogResult.Cancel; }; w.Form.Close(); Assert.Equal(1, asked); w.Form.CloseTab(w.Form.Tab); Assert.Equal(2, asked); Assert.NotNull(w.Form.Tab); w.Form.AskUser = null; // nothing is lost by closing
+            Assert.True(w.Form.Run("edit.undo")); Assert.Contains("gibber3axa3", doc.Text.GetText(0)); // one step back
+        });
+
+        private static readonly string[] Russian = { "Заказчик оплатил ремонт автомобиля", "Итого на сумму 735 000 сум", "Invoice number 40817 of March" };
+        [Fact]
+        public void HiddenTextOfTheScannerIsReplacedByAReadingInTheRightAlphabet()
+        {
+            if (!Has("ru") || !Has("en")) return;
+            using (var d = Scan(Russian, "Arial", pt: 14, noise: 4))
+            {
+                d.Content.AddHiddenText(0, new[] { new HiddenWord { Text = "3axa3qxK", Box = new RectangleF(70, 90, 80, 14) } }); Assert.False(d.Content.HasVisibleText(0));
+                Assert.True(Ocr.Wanted(d, 0, true, true)); Assert.False(Ocr.Wanted(d, 0, true, false)); // hidden text alone does not make it a typed page
+                Ocr.WriteLayer(d, new Dictionary<int, List<List<Ocr.Word>>> { [0] = Bg(() => ScanText.Read(d, 0, Langs, default)).Select(x => x.Words).ToList() }, true);
+                var t = d.Text.GetText(0); Assert.DoesNotContain("3axa3qxK", t); Assert.Contains("Заказчик", t); Assert.Contains("Invoice", t); Assert.False(d.Content.HasVisibleText(0));
+                d.Undo(); Assert.Contains("3axa3qxK", d.Text.GetText(0)); Assert.DoesNotContain("Заказчик", d.Text.GetText(0));
+                var made = Bg(() => { var m = ScanText.Clear(d, 0, Langs, default, out var rest); return new { m, rest }; }); Assert.NotEmpty(made.m); ScanText.Write(d, 0, made.m, made.rest); t = d.Text.GetText(0); Assert.DoesNotContain("3axa3qxK", t); Assert.Contains("Заказчик", t); Assert.Contains("735 000", t);
+                Assert.True(d.Content.HasVisibleText(0)); Assert.False(Ocr.Wanted(d, 0, true, true)); Assert.True(Ocr.Wanted(d, 0, false, true));
+            }
+        }
+        [Theory]
+        [InlineData("k0Ma$1t", true)] [InlineData("V!N", true)] [InlineData("KAP5hOPATOPA", true)] [InlineData("ОЛО", true)] [InlineData("0.0()", true)] [InlineData("КОМПаНИИ", true)]
+        [InlineData("ООО", false)] [InlineData("QQA1B23CDEF456789", false)] [InlineData("JShODS", false)] [InlineData("заказ-наряду", false)] [InlineData("1,250.00", false)] [InlineData("O'zbekiston", false)] [InlineData("AB-1207.", false)]
+        public void WordsThatCannotBeRightAreNotWrittenIntoAPage(string word, bool unlikely) => Assert.Equal(unlikely, ScanText.Unlikely(word));
+        [Fact]
+        public void AnAmountThatTwoReadingsDisagreeOnIsNotTrusted()
+        {
+            Ocr.Word W(string t, float x, float w) => new Ocr.Word { Text = t, Box = new RectangleF(x, 10, w, 10) }; bool Same(Ocr.Word[] a, params Ocr.Word[] b) => ScanText.Agreed(a.ToList(), new List<List<Ocr.Word>> { b.ToList() });
+            Assert.False(Same(new[] { W("47", 0, 20), W("31692", 25, 50) }, W("47", 0, 20), W("316.92", 25, 50))); Assert.True(Same(new[] { W("47", 0, 20), W("316.92", 25, 50) }, W("47", 0, 20), W("316,92", 25, 50)));
+            Assert.True(Same(new[] { W("2.75", 0, 30) }, W("275", 0, 30))); Assert.False(Same(new[] { W("275", 0, 30) }, W("2.75", 0, 30))); // a lost point is the usual mistake
+            Assert.True(Same(new[] { W("735", 0, 30), W("000", 35, 30) }, W("735", 0, 30), W("ООО", 35, 30))); Assert.True(Same(new[] { W("Заказ", 0, 50), W("125", 55, 30) }, W("3aKa3", 0, 50), W("125", 55, 30)));
         }
 
         [Theory]

@@ -339,6 +339,10 @@ namespace Leafline.Core
         IReadOnlyList<Bitmap> ExtractImages(int page);
         /// <summary>Adds invisible, searchable text over a scanned page. Any script works.</summary>
         void AddHiddenText(int page, IReadOnlyList<HiddenWord> words);
+        /// <summary>True when the page shows text; the invisible text that scanners lay over a picture does not count.</summary>
+        bool HasVisibleText(int page);
+        /// <summary>Takes invisible text off a page, whichever program put it there.</summary>
+        void RemoveHiddenText(int page);
         /// <summary>Takes the words out of the picture itself, fills the place with the paper around it, and writes normal text there.</summary>
         void ReplaceScannedText(int page, IReadOnlyList<ScannedLine> lines);
     }

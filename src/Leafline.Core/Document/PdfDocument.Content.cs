@@ -244,6 +244,18 @@ namespace Leafline.Core
                 AddPageContent(p, o.ToString(), false);
             });
         }
+        bool IPdfContent.HasVisibleText(int page) { CheckPage(page); return Read(() => PageItems(page).Any(p => !p.IsImage && p.Text.ToString().Trim().Length > 0)); }
+        private sealed class HiddenTextStripper : ContentRewriter
+        {
+            public HiddenTextStripper(PdfDocument d) : base(d) { }
+            protected override List<ContentOp> OnText(TextOp t, Level l) { if (t.S.Tr != 3) return null; var r = t.Prefix(); r.Add(t.Without(x => true)); return r; }
+            protected override ContentOp OnMarkedEnd(ContentOp begin, Level l) => begin.Name == "BDC" ? new ContentOp("BMC", begin.Args[0]) : null;
+        }
+        void IPdfContent.RemoveHiddenText(int page)
+        {
+            Require(PdfPermissions.Modify, "changing the page content"); CheckPage(page);
+            Edit("Remove hidden text", Change(ChangeKind.Page, page), () => new HiddenTextStripper(this).RunPage(page));
+        }
         void IPdfContent.ReplaceScannedText(int page, IReadOnlyList<ScannedLine> lines)
         {
             Require(PdfPermissions.Modify, "changing the page content"); CheckPage(page);

@@ -107,7 +107,7 @@ namespace Leafline.App.Tools
                 var line = lines.FirstOrDefault(l => RectangleF.Inflate(l.Box, 2, 2).Contains(_wanted)); if (line == null) return;
                 var look = await Task.Run(() => ScanText.Look(doc, page, line, cts.Token), cts.Token); if (cts.IsCancellationRequested || Dragging || InPlaceEditor.IsOpen || !view.Canvas.ClientRectangle.IntersectsWith(Rectangle.Round(view.PageToClient(page, line.Box)))) return;
                 if (look == null) { Host.SetStatus("The writing on this line is too faint to edit."); return; }
-                if (line.Partial) Host.SetStatus("Some letters of this line could not be read. Compare it with the picture before you finish.");
+                if (line.Unsure) Host.SetStatus("Compare the numbers on this line with the picture before you finish: they are hard to read."); if (line.Partial) Host.SetStatus("Some letters of this line could not be read. Compare it with the picture before you finish.");
                 EditScan(page, line, look);
             }
             catch (OperationCanceledException) { }

@@ -6,7 +6,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>Leafline PDF</Product>
     <Company>Leafline PDF contributors</Company>
     <Copyright>Copyright (c) 2026 Leafline PDF contributors</Copyright>
