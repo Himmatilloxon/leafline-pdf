@@ -66,7 +66,7 @@ namespace Leafline.App.Tools
                 int n = 0; var read = new List<List<Ocr.Word>>[langs.Count]; Each(Enumerable.Range(0, langs.Count), i => read[i] = Ocr.Recognize(b, langs[i]), ct);
                 for (int at = 0; at < langs.Count; at++)
                 {
-                    var lang = langs[at]; ct.ThrowIfCancellationRequested(); raw.Add(read[at].SelectMany(x => x).Select(w => new Ocr.Word { Text = w.Text, Box = w.Box }).ToList()); var lines = Join(read[at]).SelectMany(Split).Select(l => new ScanLine(l) { Lang = lang }).Where(l => l.Text.Length > 0).ToList(); n++; progress?.Report(n / (langs.Count + .2));
+                    var lang = langs[at]; ct.ThrowIfCancellationRequested(); raw.Add(read[at].SelectMany(x => x).Select(w => new Ocr.Word { Text = w.Text, Box = w.Box }).ToList()); var lines = Join(read[at]).SelectMany(Split).SelectMany(l => Cells(b, l)).Select(l => new ScanLine(l) { Lang = lang }).Where(l => l.Text.Length > 0).ToList(); n++; progress?.Report(n / (langs.Count + .2));
                     bool isLatin = Latin(lang); double score = langs.Count(x => Latin(x) == isLatin) == 1 ? 1 : Score(b, lines) - n * .01; // the earlier language wins a draw
                     if (isLatin) { if (score > topLatin) { topLatin = score; latin = lines; } } else { if (score > topOther) { topOther = score; other = lines; } }
                 }
@@ -144,7 +144,7 @@ namespace Leafline.App.Tools
             if (s != "ООО" && s.Any(char.IsLetter) && s.All(c => "ОоOoЗзЛл01.,".IndexOf(c) >= 0)) return true; // a number read as letters
             for (int i = 1; i < s.Length; i++)
             {
-                if ("$\\|^~{}<>?_![".IndexOf(s[i - 1]) >= 0 && char.IsLetterOrDigit(s[i])) return true;
+                if ("$\\|^~{}<>?_![=".IndexOf(s[i - 1]) >= 0 && char.IsLetterOrDigit(s[i])) return true;
                 if (lower && i + 1 < s.Length && char.IsDigit(s[i]) && char.IsLetter(s[i - 1]) && char.IsLetter(s[i + 1])) return true;
                 if (IsOther(s[i]) && char.IsLower(s[i - 1]) && char.IsUpper(s[i])) return true;
                 if (i > 2 && char.IsLower(s[i]) && char.IsUpper(s[i - 1]) && char.IsUpper(s[i - 2]) && char.IsUpper(s[i - 3])) return true;
@@ -161,6 +161,39 @@ namespace Leafline.App.Tools
                 if (gap > -h * .1f && gap < h * 1.45f && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top) > h * .6f && Math.Max(a.Height, b.Height) < h * 1.8f) { r[i].AddRange(r[j]); r.RemoveAt(j); j = i; }
             }
             return r.OrderBy(l => order.IndexOf(l)).ToList();
+        }
+        /// <summary>Cuts a line where a border of a table runs between two words, so that a dash in one cell does not become the minus of the next.</summary>
+        private static IEnumerable<List<Ocr.Word>> Cells(Bitmap b, List<Ocr.Word> line)
+        {
+            var part = new List<Ocr.Word>(); float top = line.Average(w => w.Box.Top), bottom = line.Average(w => w.Box.Bottom), h = Math.Max(line.Max(w => w.Box.Height), 12); if (bottom - top < h) { float mid = (top + bottom) / 2; top = mid - h / 2; bottom = mid + h / 2; }
+            foreach (var w in line.OrderBy(w => w.Box.X)) { if (part.Count > 0 && Border(b, part[part.Count - 1].Box.Right, w.Box.Left, top - h * .3f, bottom + h * .3f)) { yield return part; part = new List<Ocr.Word>(); } part.Add(w); }
+            if (part.Count > 0) yield return part;
+        }
+        private static unsafe bool Border(Bitmap b, float left, float right, float top, float bottom)
+        {
+            var r = Rectangle.Intersect(Rectangle.FromLTRB((int)left - 2, (int)top, (int)right + 3, (int)bottom), new Rectangle(0, 0, b.Width, b.Height)); if (r.Width < 3 || r.Height < 8) return false; var light = new byte[r.Width * r.Height]; var hist = new int[256];
+            var d = b.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb); try { for (int y = 0; y < r.Height; y++) { byte* p = (byte*)d.Scan0 + (long)y * d.Stride; for (int x = 0; x < r.Width; x++, p += 4) { byte l = (byte)((p[2] * 77 + p[1] * 150 + p[0] * 29) >> 8); light[y * r.Width + x] = l; hist[l]++; } } } finally { b.UnlockBits(d); }
+            int paper = 255, n = 0; while (paper > 0 && (n += hist[paper]) < light.Length / 4) paper--; int dark = paper - 36;
+            for (int x = 1; x + 1 < r.Width; x++) { int c = 0; for (int y = 0; y < r.Height; y++) { int i = y * r.Width + x; if (light[i] < dark || light[i - 1] < dark || light[i + 1] < dark) c++; } if (c >= r.Height * .92) return true; }
+            return false;
+        }
+        /// <summary>Signs that a line was not read as it stands, although it fits its picture. Such a line stays a picture when a whole page is converted.</summary>
+        internal static bool Doubtful(ScanLine l, IEnumerable<ScanLine> all)
+        {
+            var w = l.Words.Where(x => !string.IsNullOrEmpty(x.Text)).ToList(); if (w.Count == 0 || w.Any(x => Unlikely(x.Text))) return true;
+            if (w.Count == 1 && w[0].Text.Length == 1 && "зЗIl|OoОо".IndexOf(w[0].Text[0]) >= 0) return true;
+            for (int i = 0; i < w.Count; i++)
+            {
+                var t = w[i].Text; bool one = t.Length == 1 && char.IsDigit(t[0]);
+                if ("зЗ".IndexOf(t[0]) >= 0 && !t.Skip(1).Any(char.IsLetter) && !(t.Length == 2 && t[1] == '.') || t.Length > 1 && "зЗIl".IndexOf(t[0]) >= 0 && (t[1] == '-' || t[1] == ')')) return true; // 3 and 1 read as letters
+                if (t.Length > 1 && t[t.Length - 1] == ',' && char.IsDigit(t[t.Length - 2])) return true; // the last, thin digit of an amount may be missing
+                if (one && i > 0 && w[i - 1].Text.Length == 1 && char.IsDigit(w[i - 1].Text[0])) return true;
+                if (one && i + 1 < w.Count) { int n = w[i + 1].Text.TakeWhile(char.IsDigit).Count(); if (n > 0 && n != 3) return true; } // "1 10-25" is hardly what the paper says; "1 250 000" is
+                if (i == 0 && w.Count > 1 && t.All(c => c == '-' || c == '–' || c == '—') && char.IsDigit(w[1].Text[0])) return true;
+            }
+            var tall = w.Select(x => x.Box.Height).OrderBy(x => x).ToList(); if (tall[tall.Count - 1] > tall[tall.Count / 2] * 1.9f) return true;
+            // Taking this line out would take part of another one with it.
+            return all.Any(o => o != l && o.Words.Any(q => w.Any(x => { var c = RectangleF.Intersect(x.Box, q.Box); return c.Width > 1 && c.Height > Math.Min(x.Box.Height, q.Box.Height) * .3f; })));
         }
         /// <summary>Cells and columns that stand far apart are separate pieces of text.</summary>
         private static IEnumerable<List<Ocr.Word>> Split(List<Ocr.Word> line)
@@ -211,7 +244,7 @@ namespace Leafline.App.Tools
                     for (int i = 0; i < l.Words.Count; i++)
                     {
                         var w = l.Words[i]; var o = from.FirstOrDefault(x => Cover(x.Box, w.Box) > .8f && Math.Min(x.Box.Width, w.Box.Width) > .75f * Math.Max(x.Box.Width, w.Box.Width)); if (o == null || o.Text == w.Text) continue;
-                        if (Rate(o) > Rate(w) + .05) { l.Words[i] = o; l.Merged = true; }
+                        if (Rate(o) > Rate(w) + (o.Text.Length < 4 && o.Text.All(char.IsLetter) && !o.Text.Any(Distinct) ? .18 : .05)) { l.Words[i] = o; l.Merged = true; }
                     }
                     if (foreign) for (int i = 0; i + 1 < l.Words.Count; i++) if (NumberSign.Contains(l.Words[i].Text) && char.IsDigit(l.Words[i + 1].Text.FirstOrDefault())) l.Words[i].Text = "№"; // unknown to the recogniser
                     l.Refresh(); r.Add(l);
@@ -345,7 +378,7 @@ namespace Leafline.App.Tools
             using (var b = sheet?.Tile(k, tile) ?? doc.Render(page, k, tile, 0, RenderFlags.None, ct))
             {
                 var all = line.Words.Where(w => !string.IsNullOrEmpty(w.Text)).Select(w => { var i = Ink.From(b, Rectangle.Round(new RectangleF(w.Box.X * k - tile.X, w.Box.Y * k - tile.Y, w.Box.Width * k, w.Box.Height * k))); return new { w.Text, Ink = i }; }).Where(x => x.Ink != null).ToList(); if (all.Count == 0) return null;
-                line.Extra = Rest(b, line.Words.Select(w => new RectangleF(w.Box.X * k - tile.X, w.Box.Y * k - tile.Y, w.Box.Width * k, w.Box.Height * k)).ToList()).Select(q => new RectangleF((q.X + tile.X) / k, (q.Y + tile.Y) / k, q.Width / k, q.Height / k)).ToList(); line.Partial = line.Extra.Count > 0;
+                line.Extra = Rest(b, line.Words.Select(w => new RectangleF(w.Box.X * k - tile.X, w.Box.Y * k - tile.Y, w.Box.Width * k, w.Box.Height * k)).ToList(), line.Words.Any(w => Figure(w.Text))).Select(q => new RectangleF((q.X + tile.X) / k, (q.Y + tile.Y) / k, q.Width / k, q.Height / k)).ToList(); line.Partial = line.Extra.Count > 0;
                 var probe = all.OrderByDescending(x => Math.Min(x.Text.Length, 14)).Take(3).ToList(); var best = new TextLook { Match = -1 }; double top = -9;
                 // Every font upright first; bold and italic only of those that come close.
                 var close = new List<KeyValuePair<string, double>>(); var styles = new[] { FontStyle.Regular, FontStyle.Bold, FontStyle.Italic, FontStyle.Bold | FontStyle.Italic };
@@ -370,7 +403,7 @@ namespace Leafline.App.Tools
             }
         }
         /// <summary>Writing right beside a word, closer than a space, that belongs to no word.</summary>
-        private static unsafe List<RectangleF> Rest(Bitmap b, List<RectangleF> words)
+        private static unsafe List<RectangleF> Rest(Bitmap b, List<RectangleF> words, bool thin)
         {
             var rest = new List<RectangleF>(); float h = words.Max(w => w.Height), top = words.Average(w => w.Top), bottom = words.Average(w => w.Bottom); int y0 = Math.Max(0, (int)(top - h * .3f)), y1 = Math.Min(b.Height, (int)(bottom + h * .3f)), a = (int)(top + (bottom - top) * .25f), z = (int)(top + (bottom - top) * .75f); if (z - a < 3 || a < 0 || z >= b.Height) return rest;
             var hist = new int[256]; int w1 = b.Width; var light = new byte[w1 * b.Height]; var d = b.LockBits(new Rectangle(0, 0, w1, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
@@ -379,7 +412,7 @@ namespace Leafline.App.Tools
             bool Free(int x) => !words.Any(w => x >= w.Left - h * .05f && x <= w.Right + h * .05f);
             // Inked columns in the middle of the letters; a border of a table runs on above and below and does not count.
             bool Letter(int x) { int n = 0, all = 0; for (int y = y0; y < y1; y++) if (Is(x, y)) { all++; if (y >= a && y < z) n++; } return n > 0 && all < (y1 - y0) * .9; }
-            int need = Math.Max(2, (int)(h * .15f)), near = (int)(h * .35f);
+            int need = Math.Max(2, (int)(h * (thin ? .07f : .15f))), near = (int)(h * .35f);
             foreach (var w in words) foreach (int side in new[] { -1, 1 })
             {
                 int from = side < 0 ? (int)(w.Left - h * .05f) - 1 : (int)(w.Right + h * .05f) + 1, found = 0, last = 0; for (int i = 0; i < h * 4; i++) { int x = from + side * i; if (x < 0 || x >= w1 || !Free(x)) break; if (Letter(x)) { found++; last = i; } else if (found == 0 ? i > near : i - last > near) break; }
@@ -445,7 +478,7 @@ namespace Leafline.App.Tools
             var usual = lines.Where(l => l.Look != null && l.Look.Match >= .5).GroupBy(l => l.Look.FontName).OrderByDescending(x => x.Sum(l => l.Text.Length)).FirstOrDefault()?.Key;
             foreach (var l in lines)
             {
-                var k = l.Look; if (k != null && k.FontName != usual && usual != null) { var same = k.Fits.TryGetValue(usual, out var fit) && fit <= k.Fits[k.FontName] - .06 ? null : Measure(doc, page, l, ct, usual, sheet); if (same != null && same.Fits[usual] > k.Fits[k.FontName] - .06) k = l.Look = same; } if (k == null || k.Match < .55 || l.Partial || l.Unsure || l.Words.Any(w => Unlikely(w.Text))) skipped.Add(l); else r.Add(Make(l, k, l.Text)); }
+                var k = l.Look; if (k != null && k.FontName != usual && usual != null) { var same = k.Fits.TryGetValue(usual, out var fit) && fit <= k.Fits[k.FontName] - .06 ? null : Measure(doc, page, l, ct, usual, sheet); if (same != null && same.Fits[usual] > k.Fits[k.FontName] - .06) k = l.Look = same; } if (k == null || k.Match < .55 || l.Partial || l.Unsure || Doubtful(l, lines)) skipped.Add(l); else r.Add(Make(l, k, l.Text)); }
             }
             return r;
         }

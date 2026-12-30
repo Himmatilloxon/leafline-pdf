@@ -187,6 +187,15 @@ namespace Leafline.App.Tests
             Assert.True(w.Form.Run("edit.undo")); Assert.Contains("gibber3axa3", doc.Text.GetText(0)); // one step back
         });
 
+        [Theory]
+        [InlineData("Arial")]
+        [InlineData("Times New Roman")]
+        public void ShortEnglishWordsKeepTheirAlphabet(string font)
+        {
+            if (!Has("ru") || !Has("en")) return; var t = new[] { "We will deliver forty boxes on Monday", "Come to me on the way home", "He can be at the top on time" };
+            foreach (var pt in new[] { 11f, 13f }) using (var d = Scan(t, font, pt: pt, noise: 6)) Assert.Equal(t, Bg(() => ScanText.Read(d, 0, Langs, default)).Select(x => x.Text));
+        }
+
         private static readonly string[] Russian = { "Заказчик оплатил ремонт автомобиля", "Итого на сумму 735 000 сум", "Invoice number 40817 of March" };
         [Fact]
         public void HiddenTextOfTheScannerIsReplacedByAReadingInTheRightAlphabet()
@@ -207,6 +216,24 @@ namespace Leafline.App.Tests
         [InlineData("k0Ma$1t", true)] [InlineData("V!N", true)] [InlineData("KAP5hOPATOPA", true)] [InlineData("ОЛО", true)] [InlineData("0.0()", true)] [InlineData("КОМПаНИИ", true)]
         [InlineData("ООО", false)] [InlineData("QQA1B23CDEF456789", false)] [InlineData("JShODS", false)] [InlineData("заказ-наряду", false)] [InlineData("1,250.00", false)] [InlineData("O'zbekiston", false)] [InlineData("AB-1207.", false)]
         public void WordsThatCannotBeRightAreNotWrittenIntoAPage(string word, bool unlikely) => Assert.Equal(unlikely, ScanText.Unlikely(word));
+        [Theory]
+        [InlineData("- 735 000", true)] [InlineData("сумма 6 138,", true)] [InlineData("з", true)] [InlineData("I-bo'lim", true)] [InlineData("1 5 8", true)] [InlineData("№ 1 10-25", true)] [InlineData("сло=ани", true)]
+        [InlineData("1 250 000", false)] [InlineData("01.09.2025 -", false)] [InlineData("З. Петров", false)] [InlineData("I agree with you", false)] [InlineData("за 12 дней", false)]
+        public void LinesWithSignsOfAMisreadingStayAPicture(string text, bool stays)
+        {
+            var words = text.Split(' ').Select((t, i) => new Ocr.Word { Text = t, Box = new RectangleF(10 + i * 40, 10, 35, 10) }).ToList(); Assert.Equal(stays, ScanText.Doubtful(new ScanLine(words), new ScanLine[0]));
+        }
+        [Fact]
+        public void ABorderOfATableDividesALineAndOverlappingLinesAreLeftAlone()
+        {
+            if (!Has("en")) return;
+            using (var d = Scan(new[] { "Discount        735 000" }, "Arial", pt: 13, noise: 4)) using (var b = Shot(d, 200 / 72f))
+            {
+                float k = 200 / 72f; var first = Bg(() => ScanText.Read(d, 0, Langs, default)); var right = first.SelectMany(l => l.Words).First(w => w.Text.StartsWith("Disc")).Box.Right; using (var g = Graphics.FromImage(b)) using (var pen = new Pen(Color.Black, 2)) g.DrawLine(pen, (right + 6) * k, 60 * k, (right + 6) * k, 140 * k);
+                d.Pages.InsertBlank(1, new SizeF(595, 842)); d.Content.AddImage(1, new RectangleF(0, 0, 595, 842), b); d.Pages.Delete(new[] { 0 }); Assert.DoesNotContain(Bg(() => ScanText.Read(d, 0, Langs, default)), l => l.Text.Contains("Disc") && l.Text.Contains("735"));
+            }
+            ScanLine L(float y) => new ScanLine(new List<Ocr.Word> { new Ocr.Word { Text = "words", Box = new RectangleF(10, y, 40, 12) } }); var a = L(10); Assert.True(ScanText.Doubtful(a, new[] { a, L(16) })); Assert.False(ScanText.Doubtful(a, new[] { a, L(21) }));
+        }
         [Fact]
         public void AnAmountThatTwoReadingsDisagreeOnIsNotTrusted()
         {
