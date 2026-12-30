@@ -188,6 +188,16 @@ namespace Leafline.App.Tests
         });
 
         [Theory]
+        [InlineData("З. Mazkur qaror", "", "3. Mazkur qaror")]
+        [InlineData("З. Бошка", "2. Аввал", "3. Бошка")]
+        [InlineData("З. Петров", "", "З. Петров")]
+        public void TheNumberOfAParagraphIsNotALetter(string line, string before, string expected)
+        {
+            var l = new[] { before, line }.Where(s => s != "").Select((s, n) => new ScanLine(s.Split(' ').Select((t, i) => new Ocr.Word { Text = t, Box = new RectangleF(10 + i * 60, 10 + n * 20, 50, 12) }).ToList())).ToList();
+            ScanText.Numbered(l); Assert.Equal(expected, l.Last().Text);
+        }
+
+        [Theory]
         [InlineData("forty boxes on Monday", "forty boxes оп Monday", "forty boxes on Monday")]
         [InlineData("AoroBop ot Monday", "Договор от Monday", "Договор от Monday")]
         public void AWordThatLooksTheSameInBothAlphabetsFollowsItsLine(string latin, string other, string expected)
@@ -228,7 +238,7 @@ namespace Leafline.App.Tests
         public void WordsThatCannotBeRightAreNotWrittenIntoAPage(string word, bool unlikely) => Assert.Equal(unlikely, ScanText.Unlikely(word));
         [Theory]
         [InlineData("- 735 000", true)] [InlineData("сумма 6 138,", true)] [InlineData("з", true)] [InlineData("I-bo'lim", true)] [InlineData("1 5 8", true)] [InlineData("№ 1 10-25", true)] [InlineData("сло=ани", true)]
-        [InlineData("1 250 000", false)] [InlineData("01.09.2025 -", false)] [InlineData("З. Петров", false)] [InlineData("I agree with you", false)] [InlineData("за 12 дней", false)]
+        [InlineData("1 250 000", false)] [InlineData("01.09.2025 -", false)] [InlineData("З. Петров", true)] [InlineData("Петров З. А.", false)] [InlineData("I agree with you", false)] [InlineData("за 12 дней", false)]
         public void LinesWithSignsOfAMisreadingStayAPicture(string text, bool stays)
         {
             var words = text.Split(' ').Select((t, i) => new Ocr.Word { Text = t, Box = new RectangleF(10 + i * 40, 10, 35, 10) }).ToList(); Assert.Equal(stays, ScanText.Doubtful(new ScanLine(words), new ScanLine[0]));

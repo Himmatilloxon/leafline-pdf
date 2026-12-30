@@ -70,7 +70,7 @@ namespace Leafline.App.Tools
                     bool isLatin = Latin(lang); double score = langs.Count(x => Latin(x) == isLatin) == 1 ? 1 : Score(b, lines) - n * .01; // the earlier language wins a draw
                     if (isLatin) { if (score > topLatin) { topLatin = score; latin = lines; } } else { if (score > topOther) { topOther = score; other = lines; } }
                 }
-                var best = latin == null ? other : other == null ? latin : Merge(latin, other, w => Fits(b, w)); if (best == null) return new List<ScanLine>();
+                var best = latin == null ? other : other == null ? latin : Merge(latin, other, w => Fits(b, w)); if (best == null) return new List<ScanLine>(); Numbered(best);
                 foreach (var l in best) { Tidy(l.Words); l.Refresh(); }
                 foreach (var l in best) l.Unsure = !Agreed(l.Words, l.Lang == null ? raw : raw.Where((x, i) => langs[i] != l.Lang).ToList());
                 foreach (var w in best.SelectMany(l => l.Words).Distinct()) w.Box = new RectangleF(w.Box.X / k, w.Box.Y / k, w.Box.Width / k, w.Box.Height / k);
@@ -185,7 +185,7 @@ namespace Leafline.App.Tools
             for (int i = 0; i < w.Count; i++)
             {
                 var t = w[i].Text; bool one = t.Length == 1 && char.IsDigit(t[0]);
-                if ("зЗ".IndexOf(t[0]) >= 0 && !t.Skip(1).Any(char.IsLetter) && !(t.Length == 2 && t[1] == '.') || t.Length > 1 && "зЗIl".IndexOf(t[0]) >= 0 && (t[1] == '-' || t[1] == ')')) return true; // 3 and 1 read as letters
+                if ("зЗ".IndexOf(t[0]) >= 0 && !t.Skip(1).Any(char.IsLetter) && !(i > 0 && Three(t)) || t.Length > 1 && "зЗIl".IndexOf(t[0]) >= 0 && (t[1] == '-' || t[1] == ')')) return true; // 3 and 1 read as letters
                 if (t.Length > 1 && t[t.Length - 1] == ',' && char.IsDigit(t[t.Length - 2])) return true; // the last, thin digit of an amount may be missing
                 if (one && i > 0 && w[i - 1].Text.Length == 1 && char.IsDigit(w[i - 1].Text[0])) return true;
                 if (one && i + 1 < w.Count) { int n = w[i + 1].Text.TakeWhile(char.IsDigit).Count(); if (n > 0 && n != 3) return true; } // "1 10-25" is hardly what the paper says; "1 250 000" is
@@ -254,6 +254,13 @@ namespace Leafline.App.Tools
             }
             return r;
         }
+        /// <summary>"3." before a paragraph is often read as the letter that looks like it. Latin text, or a paragraph 2 or 4 on the page, tells that it is the number.</summary>
+        internal static void Numbered(List<ScanLine> lines)
+        {
+            bool list = lines.Any(l => l.Words.Count > 1 && (l.Words[0].Text == "2." || l.Words[0].Text == "4."));
+            foreach (var l in lines) if (l.Words.Count > 1 && Three(l.Words[0].Text) && (list || !l.Words.Skip(1).Any(w => w.Text.Any(IsOther)))) { l.Words[0].Text = "3."; l.Refresh(); }
+        }
+        private static bool Three(string t) => t == "\u0417." || t == "\u0437.";
         /// <summary>Part of the smaller box that the two share.</summary>
         private static float Cover(RectangleF a, RectangleF b) { var c = RectangleF.Intersect(a, b); return c.IsEmpty ? 0 : c.Width * c.Height / Math.Max(1e-3f, Math.Min(a.Width * a.Height, b.Width * b.Height)); }
 
