@@ -244,7 +244,9 @@ namespace Leafline.App.Tools
                     for (int i = 0; i < l.Words.Count; i++)
                     {
                         var w = l.Words[i]; var o = from.FirstOrDefault(x => Cover(x.Box, w.Box) > .8f && Math.Min(x.Box.Width, w.Box.Width) > .75f * Math.Max(x.Box.Width, w.Box.Width)); if (o == null || o.Text == w.Text) continue;
-                        if (Rate(o) > Rate(w) + (o.Text.Length < 4 && o.Text.All(char.IsLetter) && !o.Text.Any(Distinct) ? .18 : .05)) { l.Words[i] = o; l.Merged = true; }
+                        // "on" and "оп" look the same: among English words it is the English one.
+                        bool twin = foreign && w.Text.Any(IsOther) && !w.Text.Any(Distinct) && o.Text.All(char.IsLetter) && !o.Text.Any(IsOther) && l.Words.Count(x => x != w && x.Text.Any(IsLatin)) > 1 && !l.Words.Any(x => x != w && x.Text.Any(IsOther));
+                        if (twin ? Rate(o) > Rate(w) - .05 : Rate(o) > Rate(w) + (o.Text.Length < 4 && o.Text.All(char.IsLetter) && !o.Text.Any(Distinct) ? .18 : .05)) { l.Words[i] = o; l.Merged = true; }
                     }
                     if (foreign) for (int i = 0; i + 1 < l.Words.Count; i++) if (NumberSign.Contains(l.Words[i].Text) && char.IsDigit(l.Words[i + 1].Text.FirstOrDefault())) l.Words[i].Text = "№"; // unknown to the recogniser
                     l.Refresh(); r.Add(l);

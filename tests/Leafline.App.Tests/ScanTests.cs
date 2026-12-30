@@ -188,6 +188,16 @@ namespace Leafline.App.Tests
         });
 
         [Theory]
+        [InlineData("forty boxes on Monday", "forty boxes оп Monday", "forty boxes on Monday")]
+        [InlineData("AoroBop ot Monday", "Договор от Monday", "Договор от Monday")]
+        public void AWordThatLooksTheSameInBothAlphabetsFollowsItsLine(string latin, string other, string expected)
+        {
+            List<ScanLine> Line(string s) => new List<ScanLine> { new ScanLine(s.Split(' ').Select((t, i) => new Ocr.Word { Text = t, Box = new RectangleF(10 + i * 60, 10, 50, 12) }).ToList()) };
+            // The Russian reading of the line is a trace better, as on a page where both readings are nearly the same.
+            Assert.Equal(expected, ScanText.Merge(Line(latin), Line(other), w => w.Text.Any(c => c > 0x400) ? .884 : .88).Single().Text);
+        }
+
+        [Theory]
         [InlineData("Arial")]
         [InlineData("Times New Roman")]
         public void ShortEnglishWordsKeepTheirAlphabet(string font)
